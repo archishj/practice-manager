@@ -21,7 +21,7 @@
 | Money | Integer minor units everywhere (paise for INR, cents for USD) — no floats |
 | Currency | **INR (₹) default; USD supported.** Every amount is an (integer-minor-units, currency) pair. One currency per invoice — never mixed within one; no FX conversion in-app; ledger & reconciliation group by currency; Indian digit grouping (₹1,50,000) in display |
 
-**Deferred (post-v1, all additive):** care-team note sharing, group therapy, reminders (email/SMS), Razorpay/UPI gateway (likely unnecessary once statement matching lands), superbills/insurance claims, 2-way calendar sync, multi-tenant onboarding, client-facing portal.
+**Deferred (post-v1, all additive):** care-team note sharing, group therapy, reminders (email/SMS), Razorpay/UPI gateway (likely unnecessary once statement matching lands), superbills/insurance claims, two-way Google editing (one-way push + busy overlay lands in Phase 3.5), multi-tenant onboarding, client-facing portal.
 
 ---
 
@@ -116,14 +116,16 @@ RecurrenceSeries: org, rrule (RFC-5545 string), timezone (IANA),
                   horizonUntil (instances materialized to here)
 
 Appointment: org, seriesId?, client, practitioner,
-             mode (ONLINE|OFFLINE — telehealth vs in-person; OFFLINE books a room,
-                   ONLINE books none; practitioner conflicts apply to BOTH modes),
+             mode (ONLINE|OFFLINE — telehealth vs in-person; ONLINE books no room,
+                   OFFLINE may be created WITHOUT a room = roomPending state,
+                   the room is assigned later by the owner and re-validated),
              meetingUrl? (video link, ONLINE sessions only),
+             googleEventId? (Phase 3.5: the mirrored Google Calendar event),
              startTz, endTz (timestamptz), durationMin,
              bufferedStart, bufferedEnd (shadow columns for constraint),
              status (SCHEDULED|CONFIRMED|COMPLETED|CANCELED|NO_SHOW),
              cancelReason?, canceledAt?, canceledBy?, logisticsNote?, version (optimistic lock)
-AppointmentResource: appointment × resource, qty
+AppointmentResource: appointment × resource, qty    # empty for ONLINE; empty while roomPending
 
 SessionNote: org, appointment (1:1 unique), client, author,
              status (DRAFT|SIGNED), contentEncrypted (bytes), contentKeyRef,
@@ -174,6 +176,9 @@ class Meta:
 # Same constraint per bookable Resource (rooms, capacity-1 equipment).
 # ONLINE sessions carry no room rows, so resource constraints simply don't bind
 # them — only the practitioner constraint applies to both modes.
+# An OFFLINE session may start life with NO room (roomPending): assigning a
+# room later runs the same constraint — if the room is taken by then, the
+# assignment gets a clean 409 and another room must be chosen.
 # buffered_start/end = (start − bufferBefore, end + bufferAfter) — buffers enforced in DB.
 # Optional per-org constraint on client_id (parallel providers) — off by default.
 # UI does a friendly pre-check; the constraint is the hard guarantee against races.
@@ -302,8 +307,19 @@ Each phase ends demoable with a verification gate. Stop after any phase → cohe
 **Verify:** upload + view a doc (log shows the access); file not reachable via static URL guess; archived client hidden from default lists, reachable via flagged search; audit shows profile views.
 
 ### Phase 3 — Scheduling & resources (wk 3–5) — largest phase
-**Build:** `resources/` (types, capacity, availability rules + blackouts); `scheduling/` (appointment CRUD incl. **mode ONLINE/OFFLINE** — booking dialog toggle, ONLINE = no room + optional meeting link, OFFLINE = room required; calendar shows an Online badge and filters by mode; mode-specific client rates are a future option), reschedule, cancel w/ reason, CONFIRMED/NO_SHOW, buffered shadow columns + `ExclusionConstraint` (practitioner + each bookable resource), `RecurrenceSeries` (`dateutil.rrule` + `zoneinfo`), django-q2 materialization job (daily horizon extension), occurrence-vs-series edit semantics; React FullCalendar week/day grids with conflict errors rendered inline.
-**Verify:** two browsers submit same slot concurrently → exactly one 409; weekly 15:00 series across Nov DST stays 15:00 local; 10-min buffer blocks back-to-back; blackout windows reject; cancel one occurrence leaves the series intact; "this and following" forks the series; **ONLINE session books with no room and no room-conflict, but still collides with the practitioner; OFFLINE session without a room is rejected.**
+**Build:** `resources/` (types, capacity, availability rules + blackouts); `scheduling/` (appointment CRUD incl. **mode ONLINE/OFFLINE** — booking dialog toggle, ONLINE = no room + optional meeting link, OFFLINE = room optional at creation: without one the session is **roomPending** — amber "room needed" badge on the calendar event until a room is assigned, then the badge becomes the room name; a **"Room needed" card on the Today page** lists upcoming un-roomed OFFLINE sessions as the active reminder; assigning a room later re-validates conflicts; mode-specific client rates are a future option), reschedule, cancel w/ reason, CONFIRMED/NO_SHOW, buffered shadow columns + `ExclusionConstraint` (practitioner + each bookable resource), `RecurrenceSeries` (`dateutil.rrule` + `zoneinfo`), django-q2 materialization job (daily horizon extension), occurrence-vs-series edit semantics; React FullCalendar week/day grids with conflict errors rendered inline.
+**Verify:** two browsers submit same slot concurrently → exactly one 409; weekly 15:00 series across Nov DST stays 15:00 local; 10-min buffer blocks back-to-back; blackout windows reject; cancel one occurrence leaves the series intact; "this and following" forks the series; **ONLINE session books with no room and no room-conflict, but still collides with the practitioner; an OFFLINE session created without a room shows the room-needed badge and appears on the Today card; assigning it a room 409s if that room is already taken; the calendar shows the room name once booked.**
+
+### Phase 3.5 — Google Calendar connection (~4 days, after Phase 3)
+**Direction:** one-way push (app → Google) + read-only busy overlay (Google → app).
+Full two-way editing stays post-v1 — Google has no edit webhooks, so true
+two-way means polling + conflict resolution for little solo-practice gain.
+
+**Build:**
+- OAuth 2.0 for your single account (consent screen in your Google Cloud project; scopes: `calendar.events` for push, freebusy for the overlay). The refresh token is stored **encrypted via the KeyProvider seam** — the same envelope encryption as session notes.
+- **Push:** appointment create/update/delete mirrors to your chosen Google calendar via the Calendar API (django-q2 job; backoff on 429/5xx; a nightly reconciliation sweep heals drift after outages). ONLINE events attach the meeting link; OFFLINE events carry the room in the location field. `googleEventId` on the appointment tracks the mirror. Event titles carry client names — recorded as a deliberate DPDP choice; an initials-only mode stays one setting away.
+- **Overlay:** the booking dialog and calendar show your Google busy times as soft "personal — from Google" blocks that **warn** on overlap but never hard-block practice bookings.
+**Verify:** create/edit/delete an appointment → the Google event appears/updates/disappears (checked live against your account); a Google busy slot shows in the booking dialog and warns but doesn't block; revoking + reconnecting the token works; tokens at rest are ciphertext.
 
 ### Phase 4 — Session notes (wk 5–6)
 **Build:** `notes/` — note per appointment (1:1), template support (SOAP/free-form), draft autosave, optimistic `version`; **sign → immutable** (app guard + DB trigger belt-and-braces); corrections via addenda; envelope encryption (pluggable KeyProvider); `NOTE_VIEWED / NOTE_BREAK_GLASS_VIEWED / NOTE_EDITED / NOTE_SIGNED` audit entries; role-scoped serializers guarantee content absent from non-author payloads.
@@ -342,7 +358,7 @@ Each phase ends demoable with a verification gate. Stop after any phase → cohe
 4. **Group therapy**: appointment-participant join table; per-participant notes/billing.
 5. **Care-team note sharing**: `CareTeamAssignment` model + policy change.
 6. **Superbills**: additive invoice variant with client insurance fields.
-7. **Calendar sync (Google/Outlook)**: its own mini-project; treat as post-v1.
+7. **Two-way Google editing** (out of v1): the push + busy overlay land in Phase 3.5; letting Google *edit* practice sessions in return needs polling + conflict resolution — revisit only if genuinely needed.
 8. **Multi-tenant SaaS**: orgId already everywhere; add onboarding + plan billing.
 9. **Client self-booking with UPI payment — no gateway required.** Design sketch:
    - Practitioner shares a booking link (WhatsApp/email). A **public page** lets the client pick an open slot; the public endpoint exposes free times only — no names, no PHI.
