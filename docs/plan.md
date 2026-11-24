@@ -8,20 +8,20 @@
 | Decision | Choice |
 |---|---|
 | Deployment model | Single-practice internal tool; `orgId` on every model/query so multi-tenant SaaS is possible later without rework |
-| Regulatory posture | US / HIPAA (BAA-covered hosting when deployed; HIPAA-grade audit/encryption from day 1) |
+| Regulatory posture | India-based practice: **dual** — HIPAA-grade controls (audit, encryption, RBAC, minimum-necessary) as the security baseline **and** compliance with India's DPDP Act 2023 (notice & consent, purpose limitation, breach reporting). BAAs do not apply; provider DPA + Indian-region hosting instead |
 | Users at v1 | Solo practitioner only; RBAC policy engine still built so limited roles (bookkeeper/VA) are additive later |
-| Billing model | Self-pay only (invoices, packages, manual payments); no insurance claims; superbills possible post-v1 |
+| Billing model | Self-pay only; no insurance claims. Primary flow: **per-session UPI payments auto-matched from uploaded bank statements** (Phase 6); invoices/packages remain for batch billing & prepaid bundles. Statements arrive as **Excel** (a sample file will be provided before Phase 6) |
 | Session type | Individual 1:1 therapy (appointment : client : practitioner) |
 | Backend | Python — Django 5.x + Django REST Framework |
 | Frontend | React 18 + Vite + TypeScript SPA (TanStack Query, FullCalendar), served by Django as static files |
 | Database | PostgreSQL 16 (`USE_TZ=True`, all timestamps `timestamptz`) |
-| Initial hosting | Local-first: Docker Compose (Postgres + gunicorn + nginx). AWS (EC2/ECS + RDS + S3 + KMS, BAA) later via config flip — no app rewrite |
+| Initial hosting | Local-first: Docker Compose (Postgres + gunicorn + nginx). AWS later via config flip — **Indian region (ap-south-1 Mumbai)** for data residency; RDS + S3 + KMS equivalents, no app rewrite |
 | Reminders | Not in v1 (additive later: django-q2 scheduler is already wired) |
 | Client documents | In v1, stored on local server filesystem (UUID filenames, auth-gated, audited); S3 with SSE-KMS at AWS time |
-| Money | Integer cents fields everywhere — no floats |
-| Currency | USD, single currency; invoice schema supports an optional tax line if ever needed |
+| Money | Integer minor units everywhere (paise for INR, cents for USD) — no floats |
+| Currency | **INR (₹) default; USD supported.** Every amount is an (integer-minor-units, currency) pair. One currency per invoice — never mixed within one; no FX conversion in-app; ledger & reconciliation group by currency; Indian digit grouping (₹1,50,000) in display |
 
-**Deferred (post-v1, all additive):** care-team note sharing, group therapy, reminders (email/SMS), Stripe online payments, superbills/insurance claims, 2-way calendar sync, multi-tenant onboarding, client-facing portal.
+**Deferred (post-v1, all additive):** care-team note sharing, group therapy, reminders (email/SMS), Razorpay/UPI gateway (likely unnecessary once statement matching lands), superbills/insurance claims, 2-way calendar sync, multi-tenant onboarding, client-facing portal.
 
 ---
 
@@ -56,7 +56,7 @@ Modular monolith — one deployable, one ACID database. The five modules are cod
 | Layer | Choice | Rationale / trade-off |
 |---|---|---|
 | Backend | Django 5.x + DRF | Mature auth/migrations; `django.contrib.postgres` gives first-class `ExclusionConstraint` for double-booking; Python-native `zoneinfo` + `dateutil.rrule` for recurrence/DST |
-| Auth | Django sessions + Argon2 hasher + `django-otp` (TOTP MFA) | No third-party identity vendor → no separate BAA, one perimeter. DRF rides Django session cookies |
+| Auth | Django sessions + Argon2 hasher + `django-otp` (TOTP MFA) | No third-party identity vendor → one perimeter, no extra DPA. DRF rides Django session cookies |
 | RBAC | Custom `can(user, action, obj)` policy module + DRF permission classes + role-scoped serializers | Single enforcement point; low-privilege roles never receive note content in any payload by construction |
 | Background jobs | `django-q2` with ORM broker (no Redis) | Tiny volume at solo scale; swap to Celery later if ever needed |
 | PDF | WeasyPrint | Pure-Python invoice/statement PDFs; Docker image needs pango/cairo libs |
@@ -102,7 +102,8 @@ User (Django) + StaffProfile: user, org, role, timezone, isActive
 Role enum: OWNER, ADMIN, PRACTITIONER, FRONT_DESK, BILLING, AUDITOR   # policy-ready; v1 UI only for PRACTITIONER/OWNER
 
 Client: org, firstName, lastName, dob, phone, email, emergencyContact,
-        consentToEmail, consentToText, consentOnFileAt, archivedAt (soft-archive; PII never hard-deleted)
+        consentToEmail, consentToText, consentOnFileAt, archivedAt (soft-archive; PII never hard-deleted),
+        upiId? (Phase 6 match key), defaultRateMinor?, defaultCurrency (INR|USD, org default INR)
 
 ClientDocument: client, kind (INTAKE|CONSENT|OTHER), originalFilename,
                 storedName (UUID), contentType, size, uploadedAt        # private dir, auth-gated access, DOC_VIEWED audited
@@ -126,22 +127,29 @@ SessionNote: org, appointment (1:1 unique), client, author,
              signedAt?, signedBy?, version (optimistic lock on drafts)
 NoteAddendum: note, contentEncrypted, author, createdAt
 
-PackagePurchase: org, client, name, sessionsTotal, sessionsUsed, unitPrice, invoiceId?
+PackagePurchase: org, client, name, sessionsTotal, sessionsUsed, unitPriceMinor, currency, invoiceId?
 
 Invoice: org, number (unique, sequential, assigned at ISSUED), client,
          status (DRAFT|ISSUED|PARTIAL|PAID|VOID), issueDate, dueDate,
-         subtotal, total (persisted snapshots), voidedAt?, voidReason?
+         subtotal, total (persisted snapshots, minor units), currency (INR|USD — one per invoice, never mixed), voidedAt?, voidReason?
 InvoiceLineItem: invoice, appointmentId?, serviceDate (snapshot — survives reschedule),
-                 description, quantity, unitPriceCents, totalCents,
+                 description, quantity, unitPriceMinor, totalMinor,
                  packagePurchaseId?, kind (SESSION|PACKAGE|CUSTOM)
 
-Payment: org, client, amountCents, method (CARD|CASH|CHECK|ACH|OTHER),
-         receivedAt, gatewayRef?, recordedBy
-Allocation: payment × invoice, amountCents                # partials & multi-invoice
-Refund: payment, amountCents, reason, refundedAt
+Payment: org, client, amountMinor, currency (INR|USD), method (UPI|CARD|CASH|CHEQUE|OTHER),
+         receivedAt, referenceNo? (UPI ref / cheque no), statementEntry? (1:1 when matched), recordedBy
+Allocation: payment × invoice, amountMinor                # partials & multi-invoice
+Refund: payment, amountMinor, reason, refundedAt
+
+BankStatement: org, uploadedFile (private storage), sha256 (dedupe),
+               dateRange, currency, importedAt, createdBy
+StatementEntry: statement, date, amountMinor, currency, rawNarration,
+                parsedPayerName?, parsedUpiId?,
+                upiReferenceNo (unique — dedupe key; UPI txn ids are globally unique),
+                matchStatus (UNMATCHED|SUGGESTED|MATCHED|IGNORED), payment? (1:1 once linked)
 
 LedgerEntry (APPEND-ONLY): org, entryDate, client, invoiceId?,
-             type (CHARGE|PAYMENT|REFUND|CREDIT|ADJUSTMENT), amountCents (signed), memo?, createdBy
+             type (CHARGE|PAYMENT|REFUND|CREDIT|ADJUSTMENT), amountMinor (signed), currency (INR|USD), memo?, createdBy
 
 AuditLog (APPEND-ONLY): org, actor, action, entityType, entityId, ip, userAgent, createdAt
              # metadata only — never note content or full PII payloads
@@ -247,15 +255,28 @@ Implementation: one `can(user, action, obj)` policy module called by every DRF p
 - Org scoping from the session (never from request input); consider Postgres RLS as a backstop.
 
 ### Must be completed BEFORE entering real client records
-1. BAA signed with hosting/DB provider (AWS or managed HIPAA PaaS) — plus SES/Postmark & Twilio if/when reminders ship.
+1. Hosting in an Indian cloud region (e.g., AWS ap-south-1 Mumbai) with encryption at rest; BAAs do not apply under DPDP — sign the provider's DPA instead. If reminders ever ship, review the email/SMS provider's data terms too.
 2. MFA enforced on the owner account; argon2 active; session timeouts set.
 3. Audit log verified append-only; note-read auditing demonstrated.
 4. Note encryption live; key-rotation procedure documented/tested.
 5. Backup + documented restore drill completed at least once.
 6. Prod checklist: `DEBUG=False`, ALLOWED_HOSTS, HSTS/TLS, secure cookies, throttling on auth, `pip-audit` in CI.
 7. Django admin locked to owner account (consider IP allowlist).
-8. Written retention policy: archive-only for client records (medical-record retention forbids deletion); document staff-access procedure.
+8. Written retention policy: archive-only for client records (Indian medical-record norms require retaining clinical records ≈3 years; DPDP erasure requests are therefore met by archiving, not deleting); document staff-access procedure.
 9. Dev/staging only ever runs synthetic seed data (`seed_demo` management command) — PHI never leaves production.
+
+### DPDP Act 2023 (India) obligations — on top of the HIPAA-grade controls above
+
+| Obligation | How this design meets it |
+|---|---|
+| Notice + verifiable consent | Per-client `consentOnFileAt` + consent flags must reference a real signed/acknowledged notice (uploaded as a `ClientDocument`); consent purposes written into that notice |
+| Purpose limitation | Role-scoped serializers: billing never receives note content; every module reads only what its role needs — the enforcement matches the obligation |
+| Data-principal rights (access/correction) | Owner-mediated export & correction via API/admin; documented response process |
+| Erasure | Met by **archive, not delete** (medical-record retention outranks erasure for clinical data); non-clinical artifacts past retention can be purged on request |
+| Breach reporting | Written runbook: notify the Data Protection Board + affected clients without delay; the append-only audit log is the evidence base |
+| Significant Data Fiduciary duties (health data may be notified) | Be ready: designated DPO contact + annual audit if notified; the audit/consent machinery is built to satisfy it |
+
+Hosting region: ap-south-1 (Mumbai) keeps data residency prudent and clear of any future transfer restrictions.
 
 ---
 
@@ -272,7 +293,7 @@ Each phase ends demoable with a verification gate. Stop after any phase → cohe
 **Verify:** MFA required on login; forbidden endpoint → 403; SQL UPDATE/DELETE on `audit_log` denied to app DB user; every route org-scoped.
 
 ### Phase 2 — Clients & documents (wk 2–3)
-**Build:** `clients/` CRUD + search (debounced server-side), consent flags (`consentToEmail/Text`, `consentOnFileAt`), emergency contact, soft-archive, `ClientDocument` upload/view via auth-gated streaming view (UUID names in `media_private/`, `DOC_VIEWED` audited), PII-view audit on profile.
+**Build:** `clients/` CRUD + search (debounced server-side), consent flags (`consentToEmail/Text`, `consentOnFileAt`), emergency contact, soft-archive, `ClientDocument` upload/view via auth-gated streaming view (UUID names in `media_private/`, `DOC_VIEWED` audited), PII-view audit on profile. Client profile also gains `upiId` (the Phase 6 statement-match key) and default rate + currency (INR/USD) as per-client billing defaults.
 **Verify:** upload + view a doc (log shows the access); file not reachable via static URL guess; archived client hidden from default lists, reachable via flagged search; audit shows profile views.
 
 ### Phase 3 — Scheduling & resources (wk 3–5) — largest phase
@@ -287,9 +308,17 @@ Each phase ends demoable with a verification gate. Stop after any phase → cohe
 **Build:** `billing/` — invoice from unbilled-completed-sessions picker, line items with `serviceDate` snapshots, custom items, package purchases; draft (editable) → ISSUED (gap-free numbering via `select_for_update` counter) → VOID (reason, audited); `PARTIAL/PAID` derived logic stubbed + unit-tested now; WeasyPrint PDF via q2 job; `appointment.canceled` → warning banner on open invoices.
 **Verify:** 3-line invoice sums exact in cents; void draft then issue → no numbering gap/reuse; reschedule-then-invoice shows original service date; PDF renders; cancel-with-open-invoice prompts keep/void/credit.
 
-### Phase 6 — Payments & ledger (wk 7–8)
-**Build:** record payment → allocate to one or more invoices (partials natural); derived balances; refunds reverse allocations and restore balance; append-only `LedgerEntry` written in the same transaction as every money action; corrections = reversing entries; reconciliation report (period ledger sums vs payments − refunds) + client statement with running balance.
-**Verify:** $200 → pay $50 → PARTIAL/$150; refund $50 → $200; one payment across two invoices splits correctly; reconciliation ties to the cent; SIGKILL mid-payment never leaves payment-without-ledger (same tx).
+### Phase 6 — Payments, bank-statement matching & ledger (wk 7–9)
+**Build:**
+- **Statement import:** upload the bank's **Excel statement** (openpyxl; a sample file will be provided before Phase 6 so the parser matches the real layout) → parse rows into `StatementEntry` (date, amount+currency, raw narration, parsed payer name, parsed UPI id, unique UPI reference no = dedupe key).
+- **Matching engine:** exact `upiId` vs client → auto-link (high confidence); name-fuzzy + amount + date-window → suggestion needing your OK; everything else → review queue. **Never blind auto-link.**
+- **Link to sessions:** a matched entry creates a Payment tied to *that specific session* (or split across several sessions when one UPI payment covers many); Payment + Allocation + LedgerEntry in ONE transaction.
+- **Re-link:** move an entry's payment to a different session anytime — audited (`STATEMENT_RELINKED`); ledger corrections are new entries, never edits.
+- **Manual payments** (cash/card/cheque) still recordable alongside statement-matched UPI; refunds reverse allocations; balances always derived.
+- **Multi-currency:** INR default, USD supported; one currency per invoice, no in-app FX; ledger, reconciliation and client statements group by currency; Indian digit grouping (₹1,50,000) in display.
+- **Reconciliation report:** ledger sums == payments − refunds, per currency; plus an unmatched-entries review list and per-client statement with running balance.
+
+**Verify:** upload a sample statement → N auto-linked, M suggested, K left for review; one ₹3,000 entry splits across two ₹1,500 sessions; re-link moves a payment and leaves an audit row; re-uploading the same statement dedupes by UPI reference; a USD payment against an INR invoice is refused; reconciliation ties per currency; SIGKILL mid-payment never leaves payment-without-ledger (same tx).
 
 ### Phase 7 — Polish, hardening, launch prep (wk 8–9)
 **Build:** dashboard (today's schedule, unsigned notes, outstanding balances, room utilization), settings (org tz/currency, buffer defaults, cancellation-fee policy), performance pass (calendar indexes, pagination), the §3 "before real data" checklist walked and signed, backup/restore drill, admin runbook + staff onboarding doc. Optional: AWS deployment (config flip) if ready.
@@ -300,13 +329,23 @@ Each phase ends demoable with a verification gate. Stop after any phase → cohe
 ## 5. Future enhancements (all additive — no schema surgery)
 
 1. **Limited staff logins** (bookkeeper/VA): roles already in the policy engine; add tailored screens.
-2. **Reminders**: q2 scheduled jobs + SES/Twilio (BAAs) honoring consent flags.
-3. **Stripe online payments**: webhook → Payment + Allocation (signature-verified, idempotent by event id).
+2. **Reminders**: q2 scheduled jobs + SMS/WhatsApp providers (review their DPDP data terms) honoring consent flags.
+3. **Razorpay/UPI gateway** (optional) — the upgrade path for item 9.
+   - **What it adds:** *instant confirmation* (webhook → Payment + Allocation, signature-verified, idempotent by event id); **cards/netbanking/wallets including international cards** — a client without an Indian bank account cannot pay a `upi://` link, which is the only *hard* requirement for a gateway; API refunds from inside the app; hosted payment pages; dashboard/dispute tooling.
+   - **What it costs:** UPI fees ~0% (NPCI rule) but cards ~2–3% + GST; money settles T+1/T+2 instead of landing in the bank instantly (the gateway speeds up *confirmation* while slowing down the *money*); business KYC + a third-party dependency in the booking path; gateway becomes a DPDP data processor.
+   - **Decision rule:** build the no-gateway flow first. Adopt the gateway only when instant confirmation matters at scale **or** a client must pay by card. Additive either way — a gateway payment just arrives by webhook instead of by statement match. Even with a gateway, bank-statement reconciliation stays worthwhile: gateway records and bank balance differ by settlement timing.
 4. **Group therapy**: appointment-participant join table; per-participant notes/billing.
 5. **Care-team note sharing**: `CareTeamAssignment` model + policy change.
 6. **Superbills**: additive invoice variant with client insurance fields.
 7. **Calendar sync (Google/Outlook)**: its own mini-project; treat as post-v1.
 8. **Multi-tenant SaaS**: orgId already everywhere; add onboarding + plan billing.
+9. **Client self-booking with UPI payment — no gateway required.** Design sketch:
+   - Practitioner shares a booking link (WhatsApp/email). A **public page** lets the client pick an open slot; the public endpoint exposes free times only — no names, no PHI.
+   - Selecting a slot creates a **hold**: an appointment row with status `PENDING_PAYMENT`, added to the exclusion constraint so the slot is blocked for others, with an expiry (e.g., 24 h; a q2 job auto-releases expired holds). Organization gains a `upiId` setting (the practice's payment VPA).
+   - The "Pay ₹X to confirm" button generates a **UPI deep link** (`upi://pay?pa=<practice-vpa>&pn=Practice&am=1500.00&cu=INR&tn=<booking-ref>`) — the client's UPI app opens pre-filled. No gateway, zero fees, and the app never touches payment credentials (no PCI scope at all).
+   - **Confirmation is asynchronous by design:** the booking reference rides in the UPI narration; when the next Excel statement is imported, the statement matcher auto-confirms the slot (reference match outranks name/amount matching; those remain the fallback if a bank truncates the remark). The practitioner can also tap "confirm" manually on seeing the credit in the bank app.
+   - Abuse guards: public-endpoint rate limits, max concurrent holds per phone number, hold expiry, abandoned-hold policy.
+   - Verdict: fully achievable without a gateway. A gateway (or an Account Aggregator feed) only earns its keep if *instant* click-time confirmation is ever demanded — and it stays additive either way.
 
 ---
 
@@ -379,7 +418,7 @@ richer rules.
 | 3 | Calendar, rooms, recurrence | The domain heart; hardest data modeling | DB-level exclusion constraints; timestamptz vs wall-clock time; background jobs (recurrence materialization); interactive UI over complex state |
 | 4 | Session notes | The most sensitive data | Encryption by construction (envelope keys), immutability after signing, auditing every read |
 | 5 | Invoices, packages | Read-side of money | Derived vs stored state; snapshotting (`serviceDate`); gap-free sequences via row locks |
-| 6 | Payments, ledger | Write-side of money | Transactions that must never half-happen; append-only journals; reconciliation |
+| 6 | Payments, bank-statement matching, ledger | Write-side of money | Transactions that must never half-happen; append-only journals; reconciliation; parsing real-world data with a review queue |
 | 7 | Polish + launch checklist | Safe to use for real | TLS/HSTS, backups you have actually restored, the operational meaning of "done" |
 
 ### 6.5 How to explore the running app as we go
@@ -518,3 +557,83 @@ the pipe never changes.
 | Why Postgres in a container instead of installed on Windows | Parity and disposability: the exact version prod will run, no Windows service pollution, `down -v` gives a clean slate for tests. |
 | If I delete containers, is my data gone? | No — that's what volumes are for. Only `docker compose down -v` removes them. |
 | What's the difference between dev mode and prod-mode? | Dev: only `db` runs in Docker; you run `runserver` + Vite hot-reload on the host. Prod-mode: the whole stack with gunicorn+nginx — a rehearsal of what AWS will run. |
+
+### 6.7 Deep dive: how the two-factor (TOTP) works
+
+TOTP = a **shared secret + the clock**. At enrollment the server generates a
+random 160-bit secret and hands it to the phone exactly once (inside the QR's
+`otpauth://` URI). From then on, both sides compute the same 6-digit code
+independently:
+
+```
+code = HMAC-SHA1(secret, floor(unix_time / 30))  →  mod 1,000,000
+```
+
+No network, no SMS — the server *recomputes* and compares. The QR code is
+just transport for the secret; `accounts/tests/test_totp.py` implements the
+same algorithm in ~20 readable lines.
+
+The login flow is a three-state machine:
+
+```
+anonymous ─(password)→ authenticated, UNVERIFIED ─(correct TOTP)→ VERIFIED
+                              │
+                              ▼  only /api/auth/* reachable — VerifiedApiMiddleware
+                                 gates every other /api/ route with 403
+```
+
+- **First login:** server creates a device `confirmed=False` and returns
+  enrollment materials (secret + QR URI); the first correct code confirms the
+  device and it stays for future logins.
+- **Later logins:** password step returns `mfa_required`; confirmed devices
+  are tried.
+- `django_otp.login()` stores the verified device id in the session;
+  `OTPMiddleware` re-validates it every request — so deleting a device revokes
+  its sessions (that's how the Phase 1 test enrollment was cleaned up).
+- **Throttling** (built into django-otp): a failed code locks the device
+  briefly with escalating waits; a small drift window tolerates adjacent
+  30-second steps (a code from 5 minutes out fails).
+- The secret crosses the network exactly once, at enrollment — the reason
+  production must be behind TLS.
+- **Known gap until Phase 7 hardening:** a lost phone means manual recovery
+  (delete the device via Django admin, re-enroll on next login). Backup
+  codes are a small future add.
+
+---
+
+## 7. End-to-End Flows (as discussed with the owner)
+
+### 7.1 A session from first phone call to paid invoice
+
+```
+add client ─▶ book appointment ─▶ session ─▶ COMPLETED ─▶ [unbilled pool]
+                    │                                            │
+                    ├─ NO_SHOW ──── (bill or not: your call) ────┤
+                    └─ CANCELED ───(warn if invoiced: keep/void/credit)
+                                                                 ▼
+                              DRAFT ₹450 ──Issue──▶ #0007 ISSUED (immutable)
+                                                                 │
+                  Payment ₹200 ─▶ Allocation ─▶ PARTIAL (₹250 left)
+                  Payment ₹250 ─▶             ─▶ PAID
+                  Refund  ₹50  ─▶             ─▶ balance back up
+```
+
+With UPI statements (Phase 6): payments arrive as **Excel rows** the matcher
+links to their specific session — one UPI payment can split across several
+sessions, and re-linking is allowed and audited. Invoices remain for
+packages and any batch-billed clients.
+
+Standing rules: v1 is **staff-driven** (clients never log in — the
+self-booking link is future item §5.9); cancel/no-show never cascade into
+money automatically; balances are always derived
+(`total − Σ allocations + Σ refunds`); every money event writes an
+append-only ledger entry in the same transaction.
+
+### 7.2 The self-booking payment loop (future — §5 item 9, no gateway)
+
+```
+booking link ─▶ client picks an open slot ─▶ PENDING_PAYMENT hold (24h expiry)
+     ─▶ "Pay ₹X" → upi://pay?...&tn=booking-ref ─▶ client's UPI app ─▶ bank credit
+     ─▶ Excel statement imported ─▶ matcher finds booking-ref ─▶ slot CONFIRMED
+       (manual shortcut: practitioner sees the credit in the bank app and taps confirm)
+```
