@@ -6,7 +6,7 @@ session notes, invoicing, payment tracking, and resource management.
 The full build plan lives in [`docs/plan.md`](docs/plan.md) (phases 0–7,
 domain model, HIPAA posture, verification gates).
 
-**Status: Phase 0 (Foundation) complete.** Auth/RBAC arrives in Phase 1.
+**Status: Phase 1 (Auth, MFA, RBAC, audit) complete.** Clients arrive in Phase 2.
 
 ## Privacy ground rules (read before entering any real client data)
 
@@ -46,6 +46,38 @@ npm.cmd run dev                                # http://localhost:5173 (proxies 
 
 Seeded owner login: `owner` / `practice-dev-1` (local dev only — change it).
 The Django admin is at `/admin` (owner account only, per plan §3).
+
+## Logging in & security (Phase 1)
+
+First sign-in enrolls your authenticator: enter `owner` / `practice-dev-1`,
+scan the QR with any TOTP app (Google Authenticator, 1Password, Authy…), and
+enter the 6-digit code. Every later sign-in asks for a code — a password
+alone unlocks nothing (`VerifiedApiMiddleware` gates every `/api/` route
+until the session is MFA-verified).
+
+API surface:
+
+| Endpoint | What |
+|---|---|
+| `POST /api/auth/login/` | password step → `mfa_required` or enrollment materials |
+| `POST /api/auth/mfa/verify/` | TOTP step → unlocks the session |
+| `POST /api/auth/logout/` | ends the session |
+| `GET /api/auth/me/` | who you are + MFA status |
+| `GET /api/auth/csrf/` | sets the CSRF cookie for SPA POSTs |
+| `GET /api/staff/` | owner/admin-only staff listing (RBAC demo) |
+
+Security posture so far (plan §3): Argon2id password hashing, TOTP MFA
+required, ~20 min idle / ~12 h absolute session limits, per-device OTP
+throttling, and an append-only audit log enforced by **Postgres triggers**
+— UPDATE/DELETE/TRUNCATE on `audit_auditlog` are impossible for any role.
+The role matrix lives in `accounts/policy.py` with deny-by-default DRF
+permissions.
+
+Peek at the trail (also read-only in Django admin under Audit):
+
+```powershell
+docker compose exec db psql -U practice -d practice -c "SELECT * FROM audit_auditlog ORDER BY id DESC LIMIT 10;"
+```
 
 ## Production-like local mode (whole stack in Docker)
 

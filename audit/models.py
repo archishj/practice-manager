@@ -1,0 +1,71 @@
+"""Append-only audit log (plan §3).
+
+Two enforcement layers:
+1. Django: save()/delete() refuse updates on this model.
+2. Postgres: triggers reject UPDATE / DELETE / TRUNCATE for ANY role —
+   including the DB owner. Neither buggy code nor a careless admin can
+   rewrite history; corrections are new rows, never edits.
+
+Rows hold metadata ONLY — actor, action, entity ids, IP, user agent.
+Never note bodies, never full PII payloads (plan §3: the log must be
+safe by construction, because logs get backed up and shipped around).
+"""
+
+from __future__ import annotations
+
+from django.conf import settings
+from django.db import models
+
+from core.models import Organization
+
+
+class Action(models.TextChoices):
+    USER_LOGIN_SUCCESS = "USER_LOGIN_SUCCESS", "Login"
+    USER_LOGIN_FAILED = "USER_LOGIN_FAILED", "Failed login"
+    USER_LOGOUT = "USER_LOGOUT", "Logout"
+    MFA_ENROLLED = "MFA_ENROLLED", "MFA device enrolled"
+    MFA_VERIFIED = "MFA_VERIFIED", "MFA verified"
+    MFA_VERIFY_FAILED = "MFA_VERIFY_FAILED", "MFA verification failed"
+    # Later phases (added as they become real):
+    # NOTE_VIEWED, NOTE_BREAK_GLASS_VIEWED, NOTE_EDITED, NOTE_SIGNED,
+    # DOC_VIEWED, CLIENT_PROFILE_VIEWED, ROLE_CHANGED, INVOICE_VOIDED, ...
+
+
+class AuditLog(models.Model):
+    org = models.ForeignKey(
+        Organization,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="audit_logs",
+    )
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="audit_logs",
+    )
+    action = models.CharField(max_length=50, choices=Action.choices, db_index=True)
+    entity_type = models.CharField(max_length=100, blank=True, default="")
+    entity_id = models.CharField(max_length=64, blank=True, default="")
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["action", "created_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.action} @ {self.created_at:%Y-%m-%d %H:%M}"
+
+    # ---- append-only enforcement, layer 1 (layer 2 = DB triggers) --------- #
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("AuditLog is append-only: updates are not permitted.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):  # instance-level delete
+        raise ValueError("AuditLog is append-only: deletes are not permitted.")

@@ -4,3 +4,5 @@ django-q2>=1.7,<2.0
 psycopg[binary]>=3.2,<4
 cryptography>=44
 whitenoise>=6.9,<7
+django-otp>=1.7,<2
+argon2-cffi>=21.3

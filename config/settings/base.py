@@ -31,6 +31,8 @@ INSTALLED_APPS = [
     # Third party
     "rest_framework",
     "django_q",
+    "django_otp",
+    "django_otp.plugins.otp_totp",
     # Local modules (plan §2 layout)
     "core.apps.CoreConfig",
     "accounts.apps.AccountsConfig",
@@ -49,6 +51,11 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # django-otp: tracks MFA verification per session (request.user.is_verified())
+    "django_otp.middleware.OTPMiddleware",
+    # Accounts: MFA-gated API access + session timeout policy (plan §3)
+    "accounts.middleware.VerifiedApiMiddleware",
+    "accounts.middleware.SessionTimeoutMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
@@ -104,9 +111,19 @@ USE_TZ = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Absolute cap on staff sessions; idle-timeout middleware arrives in Phase 1.
-SESSION_COOKIE_AGE = 60 * 60 * 12
+# --- Auth policy (plan §3) ------------------------------------------------ #
+# Argon2id first (plan §3); the rest remain so existing hashes stay valid.
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
+    "django.contrib.auth.hashers.ScryptPasswordHasher",
+]
+SESSION_COOKIE_AGE = 60 * 60 * 12  # absolute cap; enforced by SessionTimeoutMiddleware
 SESSION_COOKIE_SAMESITE = "Lax"
+SESSION_IDLE_TIMEOUT = 20 * 60  # ~20 min idle (plan §3)
+SESSION_ABSOLUTE_TIMEOUT = 12 * 60 * 60  # ~12 h absolute (plan §3)
+OTP_TOTP_ISSUER = "Practice Manager"
 
 X_FRAME_OPTIONS = "DENY"
 SECURE_CONTENT_TYPE_NOSNIFF = True

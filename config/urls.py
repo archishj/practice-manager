@@ -1,13 +1,14 @@
 """URL configuration — API under /api/, Django admin, SPA fallback for the rest."""
 
 from django.contrib import admin
-from django.urls import path, re_path
+from django.urls import include, path, re_path
 
 from core import views
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/health/", views.health, name="health"),
+    path("api/", include("accounts.urls")),
     # Everything else serves the built SPA (or a build-hint page).
     # /api/ and /static/ are deliberately excluded so unknown API routes 404
     # and static assets resolve normally.

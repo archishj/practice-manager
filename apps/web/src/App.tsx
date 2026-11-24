@@ -1,4 +1,7 @@
-import { NavLink, Route, Routes } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
+import { fetchMe, logout } from "./api/auth";
+import Login from "./pages/Login";
 import Placeholder from "./pages/Placeholder";
 import Today from "./pages/Today";
 
@@ -13,6 +16,49 @@ const NAV = [
 ];
 
 export default function App() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  // Auth state: who we are, and whether this session has completed MFA.
+  const meQuery = useQuery({
+    queryKey: ["me"],
+    queryFn: fetchMe,
+    retry: false,
+    staleTime: 60_000,
+  });
+
+  const logoutMutation = useMutation({
+    mutationFn: () => logout(),
+    onSettled: async () => {
+      queryClient.clear();
+      navigate("/login");
+    },
+  });
+
+  // No session at all → only the login screen exists
+  if (meQuery.isError) {
+    return (
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    );
+  }
+
+  if (meQuery.isLoading) {
+    return <div className="splash">Loading Practice Manager…</div>;
+  }
+
+  const me = meQuery.data;
+  if (!me) {
+    return <div className="splash">Loading Practice Manager…</div>;
+  }
+
+  // Session exists but MFA is pending (e.g. refresh mid-login) → resume at the token step
+  if (!me.is_verified) {
+    return <Login initialMode="verify" />;
+  }
+
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -29,7 +75,14 @@ export default function App() {
             </NavLink>
           ))}
         </nav>
-        <div className="sidebar-foot muted">Phase 0 · Foundation</div>
+        <div className="user-card">
+          <div className="user-name">{me.first_name || me.username}</div>
+          <div className="muted small">{me.role?.toLowerCase().replace(/_/g, " ")}</div>
+          <button className="btn-ghost" onClick={() => logoutMutation.mutate()}>
+            Log out
+          </button>
+        </div>
+        <div className="sidebar-foot muted">Phase 1 · Auth &amp; RBAC</div>
       </aside>
       <main className="content">
         <Routes>
