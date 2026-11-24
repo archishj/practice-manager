@@ -1,0 +1,34 @@
+"""Core models: the tenant root and the org-scoping query pattern (plan §0/§2)."""
+
+from __future__ import annotations
+
+from django.db import models
+
+
+class Organization(models.Model):
+    """Tenant root. Every org-scoped model gets an FK to this table so the
+    single-practice app can become multi-tenant later without rework."""
+
+    name = models.CharField(max_length=200, unique=True)
+    default_timezone = models.CharField(max_length=64, default="UTC")  # IANA zone
+    currency = models.CharField(max_length=3, default="USD")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "organization (practice)"
+        verbose_name_plural = "organizations (practices)"
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class OrgScopedQuerySet(models.QuerySet):
+    """Base queryset for org-scoped models, used from Phase 1 on.
+
+    Every org-scoped list endpoint will resolve the org once from the
+    authenticated session (never from request input) and filter through this,
+    so a forgotten WHERE can never leak another practice's rows (plan §3).
+    """
+
+    def for_org(self, org: Organization):
+        return self.filter(org=org)

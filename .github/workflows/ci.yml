@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: practice
+          POSTGRES_PASSWORD: practice_ci
+          POSTGRES_DB: practice
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U practice"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_USER: practice
+      POSTGRES_PASSWORD: practice_ci
+      POSTGRES_DB: practice
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements/dev.txt
+      - name: Lint (ruff)
+        run: ruff check .
+      - name: Security audit (pip-audit)
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements/base.txt --strict
+      - name: Django system check
+        run: python manage.py check
+      - name: Migrations in sync
+        run: python manage.py makemigrations --check --dry-run
+      - name: Tests (pytest)
+        run: python -m pytest
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint (eslint)
+        run: npm run lint
+      - name: Build (tsc + vite)
+        run: npm run build

@@ -1,0 +1,12 @@
+.git
+.venv
+.github
+node_modules
+apps/web/node_modules
+apps/web/dist
+staticfiles
+media_private
+.secrets
+pgdata
+docs
+README.md

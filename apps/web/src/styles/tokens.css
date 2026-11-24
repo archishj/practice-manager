@@ -1,0 +1,29 @@
+/* Design tokens — one source of truth for the whole UI (plan §4 Phase 0). */
+:root {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+
+  --color-bg: #f5f6f8;
+  --color-surface: #ffffff;
+  --color-border: #e2e6ea;
+  --color-text: #1c2634;
+  --color-text-muted: #5f6e7e;
+  --color-primary: #2f6f8f;
+  --color-primary-hover: #275b76;
+  --color-primary-soft: #e8f1f5;
+  --color-danger: #b3402a;
+  --color-success: #2e7d4f;
+  --color-warning: #b07d2a;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  --shadow-1: 0 1px 2px rgba(28, 38, 52, 0.06), 0 1px 3px rgba(28, 38, 52, 0.08);
+}

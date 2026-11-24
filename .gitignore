@@ -1,0 +1,32 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Django runtime artifacts
+staticfiles/
+db.sqlite3
+*.sqlite3
+
+# PHI + secrets — NEVER commit
+media_private/
+.secrets/
+.env
+*.env.local
+
+# Node
+node_modules/
+apps/web/dist/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local runtime
+pgdata/
