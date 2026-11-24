@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from django.conf import settings
 from django.db import connection
-from django.http import FileResponse, HttpResponse, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 
 
 def health(request):
@@ -28,10 +28,16 @@ def health(request):
 
 
 def spa_fallback(request):
-    """Serve the built SPA shell for every non-API route.
+    """Serve the SPA shell for every non-API route.
 
-    If the frontend hasn't been built yet, return a friendly build hint instead.
+    Paths that look like static files 404 loudly instead of being masked by
+    the shell: a missing asset must never "succeed" with HTML (that failure
+    mode produces a silently blank page — found the hard way in Phase 0
+    verification, where the catch-all answered /assets/*.js with index.html).
     """
+    if "." in request.path.rsplit("/", 1)[-1]:
+        raise Http404("Not an application route")
+
     index = settings.BASE_DIR / "apps" / "web" / "dist" / "index.html"
     if index.exists():
         return FileResponse(index.open("rb"), content_type="text/html")

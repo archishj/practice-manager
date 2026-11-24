@@ -1,10 +1,11 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-// Dev server proxies API calls to the Django backend (http://localhost:8000),
-// keeping everything same-origin. In production builds, Django serves the
-// SPA from apps/web/dist via the spa_fallback view.
+// In production the SPA is served by Django: whitenoise exposes collected
+// static files under STATIC_URL (/static/), so the built bundle must reference
+// its assets with that prefix. In dev, the Vite server keeps the default base.
 export default defineConfig({
+  base: process.env.NODE_ENV === "production" ? "/static/" : "/",
   plugins: [react()],
   server: {
     port: 5173,
