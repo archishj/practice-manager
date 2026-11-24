@@ -7,11 +7,6 @@ interface PageInfo {
 }
 
 const PAGES: Record<string, PageInfo> = {
-  "/calendar": {
-    title: "Calendar",
-    phase: 3,
-    blurb: "Appointments, recurring series, conflict-checked rooms, buffers, and no-shows.",
-  },
   "/notes": {
     title: "Session Notes",
     phase: 4,

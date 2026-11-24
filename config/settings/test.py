@@ -17,3 +17,10 @@ from .dev import *  # noqa: F403
 PRIVATE_MEDIA_ROOT = Path(
     os.environ.get("PM_TEST_MEDIA_ROOT") or tempfile.mkdtemp(prefix="pm-test-media-")
 )
+
+# Tests log in many times per minute; the production anon throttle is for
+# brute-force protection, not for the suite.
+REST_FRAMEWORK = {
+    **REST_FRAMEWORK,  # noqa: F405  (inherited from base via dev)
+    "DEFAULT_THROTTLE_RATES": {"anon": "10000/min", "user": "10000/min"},
+}

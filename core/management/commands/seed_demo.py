@@ -9,12 +9,24 @@ entirely synthetic — data to work with.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, time, timedelta
+from zoneinfo import ZoneInfo
+
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
 from clients.models import Client
 from core.models import Organization
+from resources.models import AvailabilityRule, Resource, ResourceType, RuleKind
+from scheduling.models import Appointment, AppointmentStatus, SessionMode
+from scheduling.services import (
+    create_appointment,
+    create_series,
+    transition_status,
+)
+
+User = get_user_model()
 
 DEV_PASSWORD = "practice-dev-1"
 
@@ -43,6 +55,10 @@ class Command(BaseCommand):
             name="Demo Practice",
             defaults={"default_timezone": "Asia/Kolkata", "currency": "INR"},
         )
+        if org.default_timezone == "America/New_York":
+            # Stale default from the pre-India plan (Phase 0) — fix the demo org.
+            org.default_timezone = "Asia/Kolkata"
+            org.save(update_fields=["default_timezone"])
         org_state = "created" if org_created else "exists"
         self.stdout.write(self.style.SUCCESS(f"organization {org_state}: {org.name}"))
 
@@ -68,6 +84,11 @@ class Command(BaseCommand):
             )
         else:
             self.stdout.write("owner user: exists (password untouched)")
+
+        # The owner's display timezone should match the practice
+        if owner.staff_profile.timezone != org.default_timezone:
+            owner.staff_profile.timezone = org.default_timezone
+            owner.staff_profile.save(update_fields=["timezone"])
 
         clients_created = 0
         for first, last, phone, email, upi, currency, rate, c_email, c_text in FAKE_CLIENTS:
@@ -106,5 +127,111 @@ class Command(BaseCommand):
         if archived.archived_at is None:
             archived.archived_at = timezone.now()
             archived.save(update_fields=["archived_at"])
+
+        # Rooms (synthetic): Room A has configured hours; Room B is always free
+        room_a, _ = Resource.objects.get_or_create(
+            org=org, name="Consultation Room A", defaults={"type": ResourceType.ROOM}
+        )
+        room_b, _ = Resource.objects.get_or_create(
+            org=org, name="Consultation Room B", defaults={"type": ResourceType.ROOM}
+        )
+        if not room_a.availability_rules.exists():
+            for weekday in range(5):  # Mon-Fri 09:00-19:00
+                AvailabilityRule.objects.create(
+                    resource=room_a,
+                    kind=RuleKind.WINDOW,
+                    weekday=weekday,
+                    start_time=time(9, 0),
+                    end_time=time(19, 0),
+                )
+            AvailabilityRule.objects.create(
+                resource=room_a,
+                kind=RuleKind.BLACKOUT,
+                weekday=None,
+                start_time=time(0, 0),
+                end_time=time(23, 59),
+                valid_from=timezone.localdate() + timedelta(days=21),
+                valid_until=timezone.localdate() + timedelta(days=21),
+                note="Deep cleaning / maintenance",
+            )
+
+        # A realistic week of sessions (only if none exist — dates move per run)
+        if not Appointment.objects.exists():
+            owner = User.objects.get(username="owner")
+            tz = ZoneInfo(org.default_timezone)
+            clients = {c.first_name: c for c in Client.objects.filter(org=org)}
+
+            def ist_slot(days_ahead: int, hour: int, minute: int = 0):
+                local = datetime.combine(
+                    timezone.localdate() + timedelta(days=days_ahead), time(hour, minute)
+                )
+                return local.replace(tzinfo=tz).astimezone(UTC)
+
+            next_tuesday = (1 - timezone.localdate().weekday()) % 7 or 7
+            create_series(
+                org=org,
+                client=clients["Aarav"],
+                practitioner=owner,
+                mode=SessionMode.ONLINE,
+                start_at=ist_slot(next_tuesday, 15, 0),
+                duration_min=50,
+                meeting_url="https://meet.google.com/demo-aarav-xyz",
+                byweekday=[1],
+                count=26,
+            )
+            priya = create_appointment(
+                org=org,
+                client=clients["Priya"],
+                practitioner=owner,
+                mode=SessionMode.OFFLINE,
+                start_at=ist_slot(1, 11, 0),
+                duration_min=50,
+                room=room_b,
+            )
+            transition_status(priya, AppointmentStatus.CONFIRMED, actor=owner)
+            create_appointment(
+                org=org,
+                client=clients["Rohan"],
+                practitioner=owner,
+                mode=SessionMode.OFFLINE,
+                start_at=ist_slot(2, 12, 0),
+                duration_min=60,
+            )
+            sneha = create_appointment(
+                org=org,
+                client=clients["Sneha"],
+                practitioner=owner,
+                mode=SessionMode.OFFLINE,
+                start_at=ist_slot(-7, 16, 0),
+                duration_min=50,
+                room=room_a,
+            )
+            transition_status(sneha, AppointmentStatus.COMPLETED, actor=owner)
+            kabir = create_appointment(
+                org=org,
+                client=clients["Kabir"],
+                practitioner=owner,
+                mode=SessionMode.OFFLINE,
+                start_at=ist_slot(-5, 15, 0),
+                duration_min=50,
+                room=room_a,
+            )
+            transition_status(
+                kabir, AppointmentStatus.CANCELED, actor=owner, cancel_reason="Client unavailable"
+            )
+            jordan = create_appointment(
+                org=org,
+                client=clients["Jordan"],
+                practitioner=owner,
+                mode=SessionMode.OFFLINE,
+                start_at=ist_slot(-3, 17, 0),
+                duration_min=50,
+            )
+            transition_status(jordan, AppointmentStatus.NO_SHOW, actor=owner)
+            self.stdout.write(
+                self.style.SUCCESS("appointments: seeded a demo week + series (synthetic)")
+            )
+        else:
+            self.stdout.write("appointments: exist, skipped")
 
         self.stdout.write(self.style.SUCCESS("seed complete — all data is synthetic/fake"))

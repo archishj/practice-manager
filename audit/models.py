@@ -33,6 +33,16 @@ class Action(models.TextChoices):
     CLIENT_PROFILE_VIEWED = "CLIENT_PROFILE_VIEWED", "Client profile viewed"
     DOC_UPLOADED = "DOC_UPLOADED", "Document uploaded"
     DOC_VIEWED = "DOC_VIEWED", "Document viewed"
+    APPOINTMENT_CREATED = "APPOINTMENT_CREATED", "Appointment created"
+    APPOINTMENT_RESCHEDULED = "APPOINTMENT_RESCHEDULED", "Appointment rescheduled"
+    APPOINTMENT_CONFIRMED = "APPOINTMENT_CONFIRMED", "Appointment confirmed"
+    APPOINTMENT_COMPLETED = "APPOINTMENT_COMPLETED", "Appointment completed"
+    APPOINTMENT_CANCELED = "APPOINTMENT_CANCELED", "Appointment canceled"
+    APPOINTMENT_NO_SHOW = "APPOINTMENT_NO_SHOW", "No-show recorded"
+    ROOM_ASSIGNED = "ROOM_ASSIGNED", "Room assigned"
+    ROOM_UNASSIGNED = "ROOM_UNASSIGNED", "Room unassigned"
+    SERIES_CREATED = "SERIES_CREATED", "Recurring series created"
+    SERIES_FORKED = "SERIES_FORKED", "Series forked (this and following)"
     # Later phases (added as they become real):
     # NOTE_VIEWED, NOTE_BREAK_GLASS_VIEWED, NOTE_EDITED, NOTE_SIGNED,
     # ROLE_CHANGED, INVOICE_VOIDED, STATEMENT_IMPORTED, ...

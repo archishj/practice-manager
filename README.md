@@ -6,7 +6,7 @@ session notes, invoicing, payment tracking, and resource management.
 The full build plan lives in [`docs/plan.md`](docs/plan.md) (phases 0–7,
 domain model, HIPAA posture, verification gates).
 
-**Status: Phase 2 (Clients, consent, documents) complete.** Scheduling arrives in Phase 3.
+**Status: Phase 3 (Scheduling, rooms, recurrence) complete.** Google Calendar lands in Phase 3.5; session notes in Phase 4.
 
 ## Privacy ground rules (read before entering any real client data)
 
@@ -89,6 +89,19 @@ Peek at the trail (also read-only in Django admin under Audit):
 ```powershell
 docker compose exec db psql -U practice -d practice -c "SELECT * FROM audit_auditlog ORDER BY id DESC LIMIT 10;"
 ```
+
+Scheduling API (Phase 3) — the calendar drives these; conflicts return
+friendly 409s backed by DB-level exclusion constraints:
+
+| Endpoint | What |
+|---|---|
+| `GET/POST /api/appointments/?start=&end=` | calendar range fetch; book single or recurring (`recurrence: {byweekday, count}`) |
+| `GET/PATCH /api/appointments/{id}/` | detail + reschedule (drag in the UI) |
+| `POST /api/appointments/{id}/confirm/ complete/ no-show/ cancel/` | explicit, audited status transitions |
+| `POST /api/appointments/{id}/room/` | assign/free a room (roomPending flow, conflict-checked) |
+| `POST /api/appointments/{id}/series/fork/` | "this and following" — statuses preserved |
+| `GET /api/appointments/room-needed/` | the reminder: upcoming offline sessions with no room |
+| `GET/POST /api/resources/` + `/rules/` | rooms + availability windows/blackouts |
 
 ## Production-like local mode (whole stack in Docker)
 

@@ -10,6 +10,8 @@ urlpatterns = [
     path("api/health/", views.health, name="health"),
     path("api/", include("accounts.urls")),
     path("api/", include("clients.urls")),
+    path("api/", include("resources.urls")),
+    path("api/", include("scheduling.urls")),
     # Everything else serves the built SPA (or a build-hint page).
     # /api/ and /static/ are deliberately excluded so unknown API routes 404
     # and static assets resolve normally. media_private/ has no route at all.

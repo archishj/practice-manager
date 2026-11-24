@@ -1,0 +1,148 @@
+import FullCalendar from "@fullcalendar/react";
+import dayGridPlugin from "@fullcalendar/daygrid";
+import interactionPlugin from "@fullcalendar/interaction";
+import timeGridPlugin from "@fullcalendar/timegrid";
+import type { EventDropArg, EventInput } from "@fullcalendar/core";
+import { useQuery } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { ApiError } from "../../api/client";
+import { fetchMe } from "../../api/auth";
+import {
+  listAppointments,
+  listResources,
+  updateAppointment,
+  type AppointmentEvent,
+} from "../../api/scheduling";
+import AppointmentModal from "./AppointmentModal";
+import BookingDialog from "./BookingDialog";
+
+function toFcEvent(a: AppointmentEvent): EventInput {
+  const roomPart =
+    a.mode === "ONLINE" ? "💻 online" : a.room ? `🚪 ${a.room.name}` : "⚠️ room needed";
+  return {
+    id: String(a.id),
+    title: `${a.client_name} · ${roomPart}`,
+    // Date objects: absolute instants, displayed in the viewer's local time
+    // (the practice runs in IST; the practitioner's browser is the viewer).
+    start: new Date(a.start_at),
+    end: new Date(a.end_at),
+    classNames: [`ev-${a.status.toLowerCase()}`],
+    extendedProps: { appointment: a },
+  };
+}
+
+export default function CalendarPage() {
+  const calendarRef = useRef<FullCalendar>(null);
+  const [bookingStart, setBookingStart] = useState<Date | null>(null);
+  const [selected, setSelected] = useState<AppointmentEvent | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const meQuery = useQuery({ queryKey: ["me"], queryFn: fetchMe, staleTime: 60_000 });
+  const roomsQuery = useQuery({
+    queryKey: ["rooms"],
+    queryFn: () => listResources("ROOM"),
+  });
+
+  const refresh = () => calendarRef.current?.getApi().refetchEvents();
+
+  // Mount the calendar only once `me` is resolved (auth context needed for
+  // the toolbar defaults). FC displays in the viewer's local time — for the
+  // solo practitioner that is the practice timezone.
+  if (!meQuery.data) {
+    return <div className="splash">Loading calendar…</div>;
+  }
+
+  function handleDrop(info: EventDropArg) {
+    const appointment = info.event.extendedProps.appointment as AppointmentEvent;
+    const startAt = info.event.start?.toISOString();
+    if (!startAt) return;
+    updateAppointment(appointment.id, { start_at: startAt })
+      .then(refresh)
+      .catch((err: unknown) => {
+        info.revert();
+        setError(
+          err instanceof ApiError
+            ? "Couldn't move the session — the slot was taken."
+            : "Couldn't reach the server.",
+        );
+      });
+  }
+
+  return (
+    <section>
+      <div className="page-head">
+        <h1>Calendar</h1>
+        <button
+          className="btn"
+          onClick={() => {
+            const next = new Date();
+            next.setMinutes(0, 0, 0);
+            next.setHours(next.getHours() + 1);
+            setBookingStart(next);
+          }}
+        >
+          New session
+        </button>
+      </div>
+
+      {error && (
+        <p className="banner-error" onClick={() => setError(null)}>
+          {error} <span className="muted small">(click to dismiss)</span>
+        </p>
+      )}
+
+      <div className="calendar-wrap card">
+        <FullCalendar
+          ref={calendarRef}
+          plugins={[timeGridPlugin, dayGridPlugin, interactionPlugin]}
+          initialView="timeGridWeek"
+          headerToolbar={{ left: "prev,next today", center: "title", right: "timeGridWeek,timeGridDay" }}
+          allDaySlot={false}
+          nowIndicator
+          slotMinTime="07:00"
+          slotMaxTime="22:00"
+          height="78vh"
+          selectable
+          select={(info) => {
+            if (!info.allDay) setBookingStart(info.start);
+            calendarRef.current?.getApi().unselect();
+          }}
+          editable
+          eventDrop={handleDrop}
+          eventClick={(info) => {
+            setSelected(info.event.extendedProps.appointment as AppointmentEvent);
+            info.jsEvent.preventDefault();
+          }}
+          events={(fetchInfo, success, failure) => {
+            listAppointments(fetchInfo.startStr, fetchInfo.endStr)
+              .then((list) => success(list.map(toFcEvent)))
+              .catch(failure);
+          }}
+        />
+      </div>
+
+      {bookingStart && (
+        <BookingDialog
+          defaultStart={bookingStart}
+          rooms={roomsQuery.data ?? []}
+          onClose={() => setBookingStart(null)}
+          onSaved={() => {
+            setBookingStart(null);
+            refresh();
+          }}
+        />
+      )}
+
+      {selected && (
+        <AppointmentModal
+          appointment={selected}
+          rooms={roomsQuery.data ?? []}
+          onClose={() => setSelected(null)}
+          onChanged={() => {
+            refresh();
+          }}
+        />
+      )}
+    </section>
+  );
+}

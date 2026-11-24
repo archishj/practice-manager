@@ -125,6 +125,14 @@ SESSION_IDLE_TIMEOUT = 20 * 60  # ~20 min idle (plan §3)
 SESSION_ABSOLUTE_TIMEOUT = 12 * 60 * 60  # ~12 h absolute (plan §3)
 OTP_TOTP_ISSUER = "Practice Manager"
 
+# --- Scheduling (plan §2/§4 Phase 3) --------------------------------------- #
+# Buffers are stored as shadow columns (buffered_start/end) and enforced by
+# the exclusion constraints. Org-configurable in Phase 7; module defaults now.
+SCHEDULING_BUFFER_BEFORE_MIN = 0
+SCHEDULING_BUFFER_AFTER_MIN = 10
+# How far ahead recurring series are materialized into concrete appointments
+RECURRENCE_HORIZON_MONTHS = 6
+
 X_FRAME_OPTIONS = "DENY"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 
