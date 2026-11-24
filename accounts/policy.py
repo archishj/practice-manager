@@ -22,6 +22,8 @@ from __future__ import annotations
 
 from rest_framework.permissions import BasePermission
 
+from core.models import Organization
+
 from .models import Role
 
 ROLE_ACTIONS: dict[str, frozenset[str]] = {
@@ -90,3 +92,32 @@ class ActionPermission(BasePermission):
         if action is None:
             return False
         return can(request.user, action)
+
+
+class MethodActionPermission(BasePermission):
+    """Role checks per HTTP method. Views declare:
+
+        required_actions = {"GET": ("clients.view", "clients.view_billing"),
+                            "POST": ("clients.manage",)}
+
+    Deny-by-default: a method without an entry is refused outright.
+    """
+
+    message = "You do not have permission to perform this action."
+
+    def has_permission(self, request, view) -> bool:
+        actions = getattr(view, "required_actions", {}).get(request.method)
+        if not actions:
+            return False
+        return any(can(request.user, action) for action in actions)
+
+
+def get_org(user):
+    """Resolve the acting user's organization — from their profile, never from
+    request input. v1 fallback: the single practice (multi-tenant later makes
+    this strictly profile-based)."""
+    profile = get_staff_profile(user)
+    org = profile.org if profile else None
+    if org is None:
+        org = Organization.objects.first()
+    return org

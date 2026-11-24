@@ -26,9 +26,16 @@ class Action(models.TextChoices):
     MFA_ENROLLED = "MFA_ENROLLED", "MFA device enrolled"
     MFA_VERIFIED = "MFA_VERIFIED", "MFA verified"
     MFA_VERIFY_FAILED = "MFA_VERIFY_FAILED", "MFA verification failed"
+    CLIENT_CREATED = "CLIENT_CREATED", "Client created"
+    CLIENT_UPDATED = "CLIENT_UPDATED", "Client updated"
+    CLIENT_ARCHIVED = "CLIENT_ARCHIVED", "Client archived"
+    CLIENT_UNARCHIVED = "CLIENT_UNARCHIVED", "Client unarchived"
+    CLIENT_PROFILE_VIEWED = "CLIENT_PROFILE_VIEWED", "Client profile viewed"
+    DOC_UPLOADED = "DOC_UPLOADED", "Document uploaded"
+    DOC_VIEWED = "DOC_VIEWED", "Document viewed"
     # Later phases (added as they become real):
     # NOTE_VIEWED, NOTE_BREAK_GLASS_VIEWED, NOTE_EDITED, NOTE_SIGNED,
-    # DOC_VIEWED, CLIENT_PROFILE_VIEWED, ROLE_CHANGED, INVOICE_VOIDED, ...
+    # ROLE_CHANGED, INVOICE_VOIDED, STATEMENT_IMPORTED, ...
 
 
 class AuditLog(models.Model):

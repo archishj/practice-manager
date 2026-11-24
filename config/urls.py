@@ -9,8 +9,13 @@ urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/health/", views.health, name="health"),
     path("api/", include("accounts.urls")),
+    path("api/", include("clients.urls")),
     # Everything else serves the built SPA (or a build-hint page).
     # /api/ and /static/ are deliberately excluded so unknown API routes 404
-    # and static assets resolve normally.
-    re_path(r"^(?!api/|admin/|static/|django-q/).*$", views.spa_fallback, name="spa-fallback"),
+    # and static assets resolve normally. media_private/ has no route at all.
+    re_path(
+        r"^(?!api/|admin/|static/|django-q/|media_private/).*$",
+        views.spa_fallback,
+        name="spa-fallback",
+    ),
 ]

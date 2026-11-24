@@ -9,8 +9,10 @@ select = ["E", "F", "W", "I", "UP", "B", "DJ"]
 [tool.ruff.lint.per-file-ignores]
 # Auto-generated migrations aren't worth hand-wrapping
 "**/migrations/**" = ["E501"]
+# pytest fixture params intentionally shadow imported fixture names
+"**/tests/conftest.py" = ["F811"]
 
 [tool.pytest.ini_options]
-DJANGO_SETTINGS_MODULE = "config.settings.dev"
+DJANGO_SETTINGS_MODULE = "config.settings.test"
 python_files = ["test_*.py"]
 addopts = "-ra"

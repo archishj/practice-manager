@@ -32,3 +32,10 @@ class OrgScopedQuerySet(models.QuerySet):
 
     def for_org(self, org: Organization):
         return self.filter(org=org)
+
+
+class Currency(models.TextChoices):
+    """Currencies the practice bills in (plan §0: INR default, USD supported)."""
+
+    INR = "INR", "Indian Rupee (₹)"
+    USD = "USD", "US Dollar ($)"

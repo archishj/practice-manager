@@ -12,11 +12,6 @@ const PAGES: Record<string, PageInfo> = {
     phase: 3,
     blurb: "Appointments, recurring series, conflict-checked rooms, buffers, and no-shows.",
   },
-  "/clients": {
-    title: "Clients",
-    phase: 2,
-    blurb: "Client records, consent flags, and private document storage.",
-  },
   "/notes": {
     title: "Session Notes",
     phase: 4,

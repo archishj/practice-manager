@@ -194,7 +194,8 @@ code {
   font-size: 0.85rem;
   color: var(--color-text-muted);
 }
-.field input {
+.field input,
+.field select {
   padding: 10px 12px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -276,4 +277,162 @@ code {
   align-items: center;
   justify-content: center;
   color: var(--color-text-muted);
+}
+
+/* Toolbars, segmented toggles, tables */
+.toolbar {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  margin-bottom: var(--space-4);
+  flex-wrap: wrap;
+}
+.toolbar input[type="search"] {
+  padding: 9px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  min-width: 240px;
+  font-size: 0.95rem;
+  background: var(--color-surface);
+}
+.toolbar select {
+  padding: 9px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-size: 0.95rem;
+}
+.seg {
+  display: flex;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.seg button {
+  padding: 8px 14px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-weight: 500;
+  font-size: 0.9rem;
+}
+.seg button.active {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.table th {
+  text-align: left;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-text-muted);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+.table td {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+.table a {
+  color: var(--color-primary);
+  text-decoration: none;
+  font-weight: 600;
+}
+
+/* Pills */
+.pill {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.pill-muted {
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  margin-left: var(--space-2);
+}
+.pill-ok {
+  background: #e7f3ec;
+  color: var(--color-success);
+}
+.pill-warn {
+  background: #fdf3e3;
+  color: var(--color-warning);
+}
+.pill-info {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+
+/* Page headers */
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+/* Form grids */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-4) var(--space-5);
+  margin-bottom: var(--space-4);
+}
+.rate-row {
+  display: flex;
+  gap: var(--space-2);
+}
+.rate-row select {
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+}
+.rate-row input {
+  flex: 1;
+}
+.consent-row {
+  display: flex;
+  gap: var(--space-5);
+  margin-bottom: var(--space-4);
+  flex-wrap: wrap;
+}
+.check {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-weight: 500;
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+.check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-primary);
+}
+
+/* Documents */
+.doc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.doc-row:last-child {
+  border-bottom: none;
+}
+a.btn-ghost {
+  text-decoration: none;
 }

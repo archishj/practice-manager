@@ -6,7 +6,7 @@ session notes, invoicing, payment tracking, and resource management.
 The full build plan lives in [`docs/plan.md`](docs/plan.md) (phases 0–7,
 domain model, HIPAA posture, verification gates).
 
-**Status: Phase 1 (Auth, MFA, RBAC, audit) complete.** Clients arrive in Phase 2.
+**Status: Phase 2 (Clients, consent, documents) complete.** Scheduling arrives in Phase 3.
 
 ## Privacy ground rules (read before entering any real client data)
 
@@ -65,6 +65,17 @@ API surface:
 | `GET /api/auth/me/` | who you are + MFA status |
 | `GET /api/auth/csrf/` | sets the CSRF cookie for SPA POSTs |
 | `GET /api/staff/` | owner/admin-only staff listing (RBAC demo) |
+
+Clients API (Phase 2) — role-scoped responses (front desk/billing receive
+fewer fields by construction):
+
+| Endpoint | What |
+|---|---|
+| `GET/POST /api/clients/?q=&archived=` | list/search (name, phone, email) + create |
+| `GET/PATCH /api/clients/{id}/` | detail (profile view audited) + update |
+| `POST /api/clients/{id}/archive/` + `/unarchive/` | soft-archive (records are never hard-deleted) |
+| `POST /api/clients/{id}/documents/` | upload (≤20 MB, UUID names on disk) |
+| `GET /api/clients/{id}/documents/{doc}/download/` | authenticated, audited download — no static route exists |
 
 Security posture so far (plan §3): Argon2id password hashing, TOTP MFA
 required, ~20 min idle / ~12 h absolute session limits, per-device OTP

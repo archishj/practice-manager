@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { fetchMe, logout } from "./api/auth";
+import ClientDetail from "./pages/clients/ClientDetail";
+import ClientNew from "./pages/clients/ClientNew";
+import ClientsList from "./pages/clients/ClientsList";
 import Login from "./pages/Login";
 import Placeholder from "./pages/Placeholder";
 import Today from "./pages/Today";
@@ -82,11 +85,14 @@ export default function App() {
             Log out
           </button>
         </div>
-        <div className="sidebar-foot muted">Phase 1 · Auth &amp; RBAC</div>
+        <div className="sidebar-foot muted">Phase 2 · Clients &amp; documents</div>
       </aside>
       <main className="content">
         <Routes>
           <Route path="/" element={<Today />} />
+          <Route path="/clients" element={<ClientsList />} />
+          <Route path="/clients/new" element={<ClientNew />} />
+          <Route path="/clients/:id" element={<ClientDetail />} />
           <Route path="*" element={<Placeholder />} />
         </Routes>
       </main>
