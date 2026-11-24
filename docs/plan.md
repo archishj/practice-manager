@@ -116,6 +116,9 @@ RecurrenceSeries: org, rrule (RFC-5545 string), timezone (IANA),
                   horizonUntil (instances materialized to here)
 
 Appointment: org, seriesId?, client, practitioner,
+             mode (ONLINE|OFFLINE — telehealth vs in-person; OFFLINE books a room,
+                   ONLINE books none; practitioner conflicts apply to BOTH modes),
+             meetingUrl? (video link, ONLINE sessions only),
              startTz, endTz (timestamptz), durationMin,
              bufferedStart, bufferedEnd (shadow columns for constraint),
              status (SCHEDULED|CONFIRMED|COMPLETED|CANCELED|NO_SHOW),
@@ -169,6 +172,8 @@ class Meta:
             condition=Q(status__in=["SCHEDULED", "CONFIRMED"]),
         )]
 # Same constraint per bookable Resource (rooms, capacity-1 equipment).
+# ONLINE sessions carry no room rows, so resource constraints simply don't bind
+# them — only the practitioner constraint applies to both modes.
 # buffered_start/end = (start − bufferBefore, end + bufferAfter) — buffers enforced in DB.
 # Optional per-org constraint on client_id (parallel providers) — off by default.
 # UI does a friendly pre-check; the constraint is the hard guarantee against races.
@@ -297,8 +302,8 @@ Each phase ends demoable with a verification gate. Stop after any phase → cohe
 **Verify:** upload + view a doc (log shows the access); file not reachable via static URL guess; archived client hidden from default lists, reachable via flagged search; audit shows profile views.
 
 ### Phase 3 — Scheduling & resources (wk 3–5) — largest phase
-**Build:** `resources/` (types, capacity, availability rules + blackouts); `scheduling/` (appointment CRUD, reschedule, cancel w/ reason, CONFIRMED/NO_SHOW), buffered shadow columns + `ExclusionConstraint` (practitioner + each bookable resource), `RecurrenceSeries` (`dateutil.rrule` + `zoneinfo`), django-q2 materialization job (daily horizon extension), occurrence-vs-series edit semantics; React FullCalendar week/day grids with conflict errors rendered inline.
-**Verify:** two browsers submit same slot concurrently → exactly one 409; weekly 15:00 series across Nov DST stays 15:00 local; 10-min buffer blocks back-to-back; blackout windows reject; cancel one occurrence leaves the series intact; "this and following" forks the series.
+**Build:** `resources/` (types, capacity, availability rules + blackouts); `scheduling/` (appointment CRUD incl. **mode ONLINE/OFFLINE** — booking dialog toggle, ONLINE = no room + optional meeting link, OFFLINE = room required; calendar shows an Online badge and filters by mode; mode-specific client rates are a future option), reschedule, cancel w/ reason, CONFIRMED/NO_SHOW, buffered shadow columns + `ExclusionConstraint` (practitioner + each bookable resource), `RecurrenceSeries` (`dateutil.rrule` + `zoneinfo`), django-q2 materialization job (daily horizon extension), occurrence-vs-series edit semantics; React FullCalendar week/day grids with conflict errors rendered inline.
+**Verify:** two browsers submit same slot concurrently → exactly one 409; weekly 15:00 series across Nov DST stays 15:00 local; 10-min buffer blocks back-to-back; blackout windows reject; cancel one occurrence leaves the series intact; "this and following" forks the series; **ONLINE session books with no room and no room-conflict, but still collides with the practitioner; OFFLINE session without a room is rejected.**
 
 ### Phase 4 — Session notes (wk 5–6)
 **Build:** `notes/` — note per appointment (1:1), template support (SOAP/free-form), draft autosave, optimistic `version`; **sign → immutable** (app guard + DB trigger belt-and-braces); corrections via addenda; envelope encryption (pluggable KeyProvider); `NOTE_VIEWED / NOTE_BREAK_GLASS_VIEWED / NOTE_EDITED / NOTE_SIGNED` audit entries; role-scoped serializers guarantee content absent from non-author payloads.
