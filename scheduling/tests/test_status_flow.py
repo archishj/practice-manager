@@ -8,6 +8,7 @@ import pytest
 
 from audit.models import Action, AuditLog
 from core import events
+from scheduling.models import AppointmentResource
 from scheduling.tests.conftest import ist_slot
 
 
@@ -121,6 +122,48 @@ def test_completed_publishes_event(practitioner, make_client):
     finally:
         events.reset_for_tests()
     assert seen and seen[0]["appointment_id"] == appointment["id"]
+
+
+@pytest.mark.django_db
+def test_mode_switch_in_person_online_and_back(practitioner, make_client, room_b):
+    """Changing delivery mode is a first-class action (owner request, Phase 3):
+    going online frees the booked room; coming back offline → roomPending."""
+    api, _ = practitioner
+    appointment = _book(api, make_client("Switch"), ist_slot(7, 15, 0))
+    api.post(
+        f"/api/appointments/{appointment['id']}/room/", {"room_id": room_b.id}, format="json"
+    )
+
+    # in person → online: the room frees automatically, same appointment row
+    resp = api.patch(
+        f"/api/appointments/{appointment['id']}/",
+        {"mode": "ONLINE", "meeting_url": "https://meet.example/switched"},
+        format="json",
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["mode"] == "ONLINE"
+    assert body["meeting_url"] == "https://meet.example/switched"
+    assert body["room"] is None
+    assert body["room_pending"] is False
+    assert not AppointmentResource.objects.filter(
+        appointment_id=appointment["id"], is_active=True
+    ).exists()
+    assert AuditLog.objects.filter(action=Action.APPOINTMENT_RESCHEDULED).exists()
+
+    # online → back in person: roomPending again (room is re-booked manually)
+    resp = api.patch(
+        f"/api/appointments/{appointment['id']}/", {"mode": "OFFLINE"}, format="json"
+    )
+    assert resp.status_code == 200
+    assert resp.json()["room_pending"] is True
+
+    # terminal appointments can't switch mode
+    api.post(f"/api/appointments/{appointment['id']}/complete/")
+    resp = api.patch(
+        f"/api/appointments/{appointment['id']}/", {"mode": "ONLINE"}, format="json"
+    )
+    assert resp.status_code == 409
 
 
 @pytest.mark.django_db
