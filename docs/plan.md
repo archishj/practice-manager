@@ -307,3 +307,214 @@ Each phase ends demoable with a verification gate. Stop after any phase → cohe
 6. **Superbills**: additive invoice variant with client insurance fields.
 7. **Calendar sync (Google/Outlook)**: its own mini-project; treat as post-v1.
 8. **Multi-tenant SaaS**: orgId already everywhere; add onboarding + plan billing.
+
+---
+
+## 6. Learning Guide — The Full-Stack Picture (for the owner: Python dev, new to frontend)
+
+*Added at the owner's request. Going forward, every build session includes a short "what & why" walkthrough: which files were touched, what each contributes, and one concept worth understanding deeply. This appendix is the persistent reference.*
+
+### 6.1 What a full-stack app is, in one page
+
+Four cooperating layers, one source of truth:
+
+```
+[ Browser: React SPA ] <--> [ nginx ] <--> [ gunicorn: N × Django ] <--> [ Postgres ]
+      renders UI               routes/TLS      your Python rules            the data
+```
+
+- **Postgres** stores everything and enforces the hard rules (uniqueness, no-overlap
+  exclusion constraints, append-only via permissions). Not even buggy application
+  code can violate a constraint the database owns.
+- **Django + DRF** is your Python layer: authentication, permissions ("who may see
+  what"), validation, and translation objects ↔ JSON. Nothing reaches the DB
+  except through rules written here.
+- **React (`apps/web`)** is a program running in the browser. It fetches JSON and
+  renders pages; user actions go back as HTTP calls. It holds no truth of its own —
+  the server is always the source of truth.
+- **nginx + gunicorn** are how Python serves many users: gunicorn runs several
+  copies of the Django process; nginx fronts them (TLS, ports, proxying).
+- **Docker** makes your laptop and the future AWS server run byte-identical
+  environments. Compose is just a small manifest describing which containers run.
+- **django-q2** is "cron inside your app," backed by the same Postgres — no Redis.
+
+### 6.2 The one loop that explains every feature
+
+Every feature in this plan is the same round trip with more rules attached:
+
+1. React calls `GET/POST /api/...` (session cookie rides along automatically).
+2. nginx — or Vite's dev proxy in development — forwards to gunicorn.
+3. Django's URL router picks a DRF view; the session identifies the caller.
+4. The policy layer (`can(user, action, obj)`) decides whether this role may do
+   this thing. One enforcement point, called by every route.
+5. The view/serializer validates input and reads/writes Postgres via the ORM —
+   inside a transaction whenever money or notes are involved — and writes audit
+   entries for anything sensitive.
+6. JSON returns; React re-renders.
+
+The green "System status" card on the Today page (http://localhost:8080) is this
+whole loop in miniature. Scheduling, notes, invoicing, payments: same loop,
+richer rules.
+
+### 6.3 Frontend concepts translated into Python terms
+
+| In `apps/web` | Python-world equivalent |
+|---|---|
+| Component (a `.tsx` function returning JSX) | a function that returns HTML — like f-strings that automatically re-run when their inputs change |
+| Props | function arguments |
+| `useState` | a local variable that triggers a re-render when assigned |
+| TanStack Query | `requests` + caching + auto-refetch, so you never hand-manage fetch state per component |
+| TypeScript | mypy, but enforced by the build — `npm run build` fails on type errors the way ruff fails on lint |
+| npm / `package-lock.json` / `npm ci` | pip / pinned requirements / `pip install -r` |
+| Vite dev server (`npm run dev`) | the frontend's `runserver` — hot reload, proxies `/api` to Django :8000 |
+| Vite build (`npm run build`) | "compiles" the SPA into static files that Django serves; there is no JS build step on the server |
+
+### 6.4 Phase-by-phase: what we build, why this order, what it teaches
+
+| Phase | Builds | Why now | Full-stack concept it teaches |
+|---|---|---|---|
+| 0 ✅ | Skeleton, Docker, CI, SPA shell | Everything else plugs into a running loop | The request lifecycle end-to-end; containers as reproducible environments |
+| 1 | Login, MFA, roles, audit | Security before any data exists | Cookies/sessions/CSRF — how web auth actually works; one enforcement point for permissions; append-only audit as a design pattern |
+| 2 | Clients CRUD + private documents | The simplest real module, end to end | The classic loop — list/detail/create/edit forms in React over a DRF API; private file handling |
+| 3 | Calendar, rooms, recurrence | The domain heart; hardest data modeling | DB-level exclusion constraints; timestamptz vs wall-clock time; background jobs (recurrence materialization); interactive UI over complex state |
+| 4 | Session notes | The most sensitive data | Encryption by construction (envelope keys), immutability after signing, auditing every read |
+| 5 | Invoices, packages | Read-side of money | Derived vs stored state; snapshotting (`serviceDate`); gap-free sequences via row locks |
+| 6 | Payments, ledger | Write-side of money | Transactions that must never half-happen; append-only journals; reconciliation |
+| 7 | Polish + launch checklist | Safe to use for real | TLS/HSTS, backups you have actually restored, the operational meaning of "done" |
+
+### 6.5 How to explore the running app as we go
+
+```powershell
+# Backend with hot reload (stop web/nginx first: docker compose stop web nginx)
+.venv\Scripts\python.exe manage.py runserver
+
+# Frontend with hot reload (separate terminal)
+cd apps\web ; npm.cmd run dev
+
+# Prove behavior
+.venv\Scripts\python.exe -m pytest
+
+# Production-like stack
+docker compose up -d --build --wait
+```
+
+When following along in the code: `config/urls.py` shows every route;
+`config/settings/base.py` shows every cross-cutting decision (auth, throttling,
+jobs, logging, the KeyProvider/FileStorage seams); each app's `models.py` holds
+its data rules, and its future `serializers.py`/`views.py` hold its API rules.
+
+### 6.6 Deep dive: Docker, nginx, and gunicorn
+
+Phase 0 creates three running containers (`db`, `web`, `nginx`) with one command.
+Here is what each one actually is and how they cooperate.
+
+#### Docker — reproducible environments
+
+**The problem it solves:** "works on my machine." Your laptop has Python 3.14
+and Windows paths; the future AWS server has neither. Docker packages an
+application together with *everything it needs to run* — OS libraries, Python,
+pinned dependencies, your code — into an **image**. A **container** is a
+running instance of an image. Mental model: image = class, container = object.
+
+- **Dockerfile** = the build recipe, executed top-to-bottom. Each instruction
+  (`COPY`, `RUN`, `CMD`) creates a cached **layer**; unchanged layers are reused
+  on rebuild. That's why ours installs dependencies *before* copying code —
+  changing a line of Python doesn't re-download Django.
+- **Our Dockerfile is two-stage**: stage 1 (node) builds the React SPA into
+  static files; stage 2 (`python:3.12-slim`) installs WeasyPrint's system
+  libraries, pip requirements, code, and the built SPA. Multi-stage keeps
+  node/npm out of the final image — smaller, less to patch.
+- **`docker-compose.yml`** is the stack manifest: which containers make up the
+  app (db, web, nginx), their env vars, port mappings, volumes, healthchecks,
+  and startup order (`depends_on` + `condition: service_healthy` — the web
+  container waits until Postgres answers `pg_isready`).
+- **Service names are DNS names.** Compose creates a private network where
+  containers find each other by name — that's why Django's `POSTGRES_HOST=db`
+  and nginx's `proxy_pass http://web:8000` work with no IPs anywhere.
+- **Volumes = data that outlives containers.** Containers are disposable;
+  volumes are persistent mounts. Ours: `pgdata` (the database), `keystore`
+  (encryption keys — losing it would make notes undecryptable), `private_media`
+  (future client documents). `docker compose down` keeps volumes; `down -v`
+  deletes them — never run `down -v` against real data.
+
+#### gunicorn — the production Python web server
+
+**The problem it solves:** `manage.py runserver` is a development server —
+auto-reloading, unhardened, meant for one developer's traffic. Python web apps
+are served through **WSGI**, the standard interface between a web server and a
+Python application: a callable that takes a request environment and returns a
+response. Django exposes `config.wsgi:application`; runserver *is* a WSGI
+server, just the wrong one for production.
+
+- Gunicorn runs one **master** + N pre-forked **worker processes**
+  (`--workers 2` in our compose). Each worker is a fully separate Python
+  process — its own memory, its own GIL — so requests genuinely run in
+  parallel. 2 workers = 2 simultaneous requests (plenty for a solo practice).
+- The master owns the listening socket and just supervises: a crashed worker
+  gets replaced. Workers accept a request, run the WSGI call into Django
+  (middleware → URL router → view → ORM), and return the response.
+- Our container command is `python manage.py migrate --noinput && gunicorn ...`
+  — apply pending migrations, then serve — so a fresh environment boots itself
+  into a consistent state.
+
+#### nginx — the front door (C, event-driven, not Python)
+
+**The problem it solves:** things that are cheap in C but expensive in Python
+shouldn't be done in Python: holding thousands of connections, TLS handshakes,
+HTTP parsing, buffering clients on slow connections, serving static files.
+
+- nginx is event-driven: roughly one process per core holds open tens of
+  thousands of connections via epoll and never spawns a thread per connection.
+- In our config it is a **reverse proxy**: the browser talks to nginx (`:8080`),
+  nginx forwards to gunicorn (`web:8000`) and relays responses back. The
+  browser never talks to gunicorn directly.
+- Headers it injects that Django cares about: `Host`; `X-Forwarded-For` (the
+  real client IP — Phase 1's audit log uses it); `X-Forwarded-Proto` (how
+  Django knows TLS was used — feeds `SECURE_PROXY_SSL_HEADER` in prod settings).
+- **TLS termination is nginx's job** when we deploy (certificates land in its
+  config, or an AWS load balancer sits in front). Locally we run plain HTTP;
+  the `SECURE_SSL_REDIRECT=1` settings block is what switches the HTTPS posture
+  on later. `client_max_body_size 25m` also lives there because uploads pass
+  through the front door (nginx's default is 1 MB).
+- Phase 0 choice: static assets are served by **whitenoise inside Django**
+  rather than by nginx — one source of truth for asset paths; nginx can take
+  over at AWS time if performance ever demands it.
+
+#### One request, end to end: `GET http://localhost:8080/api/health/`
+
+```
+Browser
+  │  GET /api/health/  (host:8080 → compose port map → nginx container :80)
+  ▼
+nginx ── location / matches ── proxy_pass http://web:8000
+  │  (Docker DNS: "web" → web container's IP on the compose network)
+  ▼
+gunicorn master (shared socket) → an idle worker picks it up
+  ▼
+WSGI call into Django: middleware chain → URL router →
+  core.views.health → psycopg "SELECT 1" over the network to db:5432
+  ▼
+JSON {"status":"ok","db":"ok"} flows back: gunicorn → nginx → browser
+```
+
+Steps 1–2 are nginx's job, 3–4 gunicorn's, and the middle is our Python.
+Phases 1+ wrap that middle with sessions, CSRF, and role checks — the front of
+the pipe never changes.
+
+#### How the pieces map to our Phase 0 files
+
+| File | What it configures |
+|---|---|
+| `Dockerfile` | The `web` image recipe (SPA build stage + python runtime stage; `HEALTHCHECK` curls `/api/health/`) |
+| `docker-compose.yml` | The stack: services, env vars, port mappings, volumes, healthchecks, startup ordering |
+| `nginx/nginx.conf` | The reverse proxy: one `location /` forwarding everything to gunicorn (deliberately *not* serving `media_private` — PHI) |
+| `config/wsgi.py` | The entry point gunicorn calls — `config.wsgi:application` in the Dockerfile CMD |
+
+#### Questions a newcomer naturally asks
+
+| Question | Answer |
+|---|---|
+| Is nginx necessary locally? gunicorn serves :8000 directly | Yes, and we map :8000 for that. nginx is the production rehearsal: the TLS point, connection buffering, and the real entry port. |
+| Why Postgres in a container instead of installed on Windows | Parity and disposability: the exact version prod will run, no Windows service pollution, `down -v` gives a clean slate for tests. |
+| If I delete containers, is my data gone? | No — that's what volumes are for. Only `docker compose down -v` removes them. |
+| What's the difference between dev mode and prod-mode? | Dev: only `db` runs in Docker; you run `runserver` + Vite hot-reload on the host. Prod-mode: the whole stack with gunicorn+nginx — a rehearsal of what AWS will run. |
