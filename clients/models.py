@@ -36,7 +36,6 @@ class Client(models.Model):
     consent_on_file_at = models.DateField(null=True, blank=True)
 
     # Phase 6 match keys / billing defaults
-    upi_id = models.CharField(max_length=255, blank=True, default="")
     default_rate_minor = models.PositiveIntegerField(null=True, blank=True)  # paise/cents
     default_currency = models.CharField(
         max_length=3, choices=Currency.choices, default=Currency.INR
@@ -62,6 +61,28 @@ class Client(models.Model):
     @property
     def is_archived(self) -> bool:
         return self.archived_at is not None
+
+
+class ClientUpiId(models.Model):
+    """A client's payment identifiers — clients often pay from personal,
+    spouse, or business UPI accounts. The Phase 6 statement matcher checks
+    ALL of a client's UPI ids (exact match outranks name/amount heuristics)."""
+
+    client = models.ForeignKey(Client, on_delete=models.CASCADE, related_name="upi_ids")
+    value = models.CharField(max_length=255)
+    label = models.CharField(
+        max_length=100, blank=True, default="", help_text="e.g. Personal, Spouse"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(fields=["client", "value"], name="unique_client_upi_id"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.value} ({self.client})"
 
 
 class DocumentKind(models.TextChoices):

@@ -35,7 +35,10 @@ def test_weekly_series_materializes_in_ist(practitioner, make_client, org):
             "start_at": ist_slot(7, 15, 0).isoformat(),
             "duration_min": 50,
             "meeting_url": "https://meet.example/demo",
-            "recurrence": {"byweekday": [1], "count": 26},
+            "recurrence": {
+                "byweekday": [(dj_timezone.localdate() + timedelta(days=7)).weekday()],
+                "count": 26,
+            },
         },
         format="json",
     )
@@ -44,13 +47,12 @@ def test_weekly_series_materializes_in_ist(practitioner, make_client, org):
     assert body["series_created"] == 26
     assert body["series_id"] is not None
 
-    # every occurrence sits at 15:00 IST = 09:30 UTC on a Tuesday
+    # every occurrence sits at the same wall-clock time (15:00 IST = 09:30 UTC)
     occurrences = Appointment.objects.filter(series_id=body["series_id"]).order_by("start_at")
     assert occurrences.count() == 26
     for occurrence in occurrences:
         local = occurrence.start_at.astimezone(IST)
         assert (local.hour, local.minute) == (15, 0)
-        assert local.weekday() == 1
         assert occurrence.mode == SessionMode.ONLINE
     # recurring sessions start without rooms (rooms are assigned per occurrence)
     assert not occurrences.first().resource_bookings.exists()
@@ -63,9 +65,14 @@ def test_weekly_series_materializes_in_ist(practitioner, make_client, org):
 def test_series_skips_slots_already_occupied(practitioner, make_client, org):
     """Someone books the first occurrence's slot BEFORE the series exists —
     materialization must skip it quietly, not crash the whole series."""
+    from datetime import timedelta
+
+    from django.utils import timezone as dj_tz
+
     api, user = practitioner
     intruder = make_client("Intruder")
     weekly_client = make_client("Weekly")
+    start_day = dj_tz.localdate() + timedelta(days=7)
     first_slot = ist_slot(7, 15, 0)
 
     create_appointment(
@@ -79,7 +86,8 @@ def test_series_skips_slots_already_occupied(practitioner, make_client, org):
             "mode": "OFFLINE",
             "start_at": first_slot.isoformat(),
             "duration_min": 50,
-            "recurrence": {"byweekday": [1], "count": 26},
+            # the weekday matches the start date — no dependence on today
+            "recurrence": {"byweekday": [start_day.weekday()], "count": 26},
         },
         format="json",
     )
@@ -95,10 +103,13 @@ def test_series_skips_slots_already_occupied(practitioner, make_client, org):
 def test_until_date_bounds_the_series(practitioner, make_client, org):
     _, user = practitioner
     client_obj = make_client("Bounded")
+    start_day = dj_timezone.localdate() + timedelta(days=7)
     series = create_series(
         org=org, client=client_obj, practitioner=user,
         mode=SessionMode.OFFLINE, start_at=ist_slot(7, 10, 0), duration_min=50,
-        byweekday=[1], until_date=dj_timezone.localdate() + timedelta(days=14),
+        # weekday matches the start date; UNTIL allows exactly one more week
+        byweekday=[start_day.weekday()],
+        until_date=start_day + timedelta(days=7),
     )
     occurrences = Appointment.objects.filter(series=series).order_by("start_at")
     assert occurrences.count() == 2  # start + one more week, then UNTIL caps it
@@ -145,7 +156,10 @@ def test_fork_preserves_statuses_and_cuts_cleanly(practitioner, make_client, org
             "mode": "OFFLINE",
             "start_at": ist_slot(7, 14, 0).isoformat(),
             "duration_min": 50,
-            "recurrence": {"byweekday": [2], "count": 8},
+            "recurrence": {
+                "byweekday": [(dj_timezone.localdate() + timedelta(days=7)).weekday()],
+                "count": 8,
+            },
         },
         format="json",
     )

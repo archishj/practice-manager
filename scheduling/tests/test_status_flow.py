@@ -12,13 +12,81 @@ from scheduling.models import AppointmentResource
 from scheduling.tests.conftest import ist_slot
 
 
-def _book(api, client, start_at, duration=50):
+@pytest.mark.django_db
+def test_reopen_restores_canceled_session_and_room(practitioner, make_client, room_b):
+    api, _ = practitioner
+    appointment = _book(api, make_client("Back"), ist_slot(7, 15, 0))
+    api.post(
+        f"/api/appointments/{appointment['id']}/room/", {"room_id": room_b.id}, format="json"
+    )
+    api.post(
+        f"/api/appointments/{appointment['id']}/cancel/", {"reason": "Client unwell"}, format="json"
+    )
+
+    resp = api.post(f"/api/appointments/{appointment['id']}/reopen/")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "SCHEDULED"
+    assert body["cancel_reason"] == ""
+    # the room was free → given back automatically
+    assert body["room"]["name"] == "Room B"
+    assert "re-booked" in (body["room_note"] or "")
+    assert AuditLog.objects.filter(action=Action.APPOINTMENT_REOPENED).exists()
+
+    # an active session cannot reopen
+    assert api.post(f"/api/appointments/{appointment['id']}/reopen/").status_code == 409
+
+
+@pytest.mark.django_db
+def test_reopen_when_the_room_was_taken(practitioner, make_client, org, room_b):
+    from django.contrib.auth import get_user_model
+
+    api, user = practitioner
+    other = get_user_model().objects.create_user(username="doc9")
+    first, second = make_client("First"), make_client("Second")
+    slot = ist_slot(8, 15, 0)
+
+    canceled = _book(api, first, slot, room_id=room_b.id)
+    api.post(
+        f"/api/appointments/{canceled['id']}/cancel/", {"reason": "Postponed"}, format="json"
+    )
+    # someone else takes the room meanwhile
+    assert (
+        _book(api, second, slot, practitioner_id=other.id, room_id=room_b.id)["status"]
+        == "SCHEDULED"
+    )
+
+    resp = api.post(f"/api/appointments/{canceled['id']}/reopen/")
+    body = resp.json()
+    assert body["status"] == "SCHEDULED"
+    # reopen succeeded, but the room is gone → roomPending with a note
+    assert body["room_pending"] is True
+    assert "someone else" in (body["room_note"] or "")
+
+
+@pytest.mark.django_db
+def test_reopen_no_show_and_completed(practitioner, make_client):
+    api, _ = practitioner
+    ghost = _book(api, make_client("Ghost"), ist_slot(7, 9, 0))
+    api.post(f"/api/appointments/{ghost['id']}/no-show/")
+    assert api.post(f"/api/appointments/{ghost['id']}/reopen/").json()["status"] == "SCHEDULED"
+
+    done = _book(api, make_client("Done"), ist_slot(9, 10, 0))
+    api.post(f"/api/appointments/{done['id']}/complete/")
+    assert api.post(f"/api/appointments/{done['id']}/reopen/").json()["status"] == "SCHEDULED"
+
+
+def _book(api, client, start_at, duration=50, room_id=None, practitioner_id=None):
     payload = {
         "client_id": client.id,
         "mode": "OFFLINE",
         "start_at": start_at.isoformat(),
         "duration_min": duration,
     }
+    if room_id is not None:
+        payload["room_id"] = room_id
+    if practitioner_id is not None:
+        payload["practitioner_id"] = practitioner_id
     resp = api.post("/api/appointments/", payload, format="json")
     assert resp.status_code == 201
     return resp.json()

@@ -22,7 +22,10 @@ def test_practitioner_creates_and_updates_a_client(practitioner, org):
         "first_name": "Meera",
         "last_name": "Nair",
         "phone": "9812345670",
-        "upi_id": "meera@okhdfcbank",
+        "upi_ids": [
+            {"value": "meera@okhdfcbank", "label": "Personal"},
+            {"value": "meera.work@okicici", "label": "Work"},
+        ],
         "default_currency": "INR",
         "default_rate": "1500.00",
     }
@@ -32,6 +35,11 @@ def test_practitioner_creates_and_updates_a_client(practitioner, org):
     # rate arrives as a decimal, is stored as integer paise — never a float
     assert body["default_rate_minor"] == 150000
     assert body["default_rate"] == "1500.00"
+    # multiple UPI ids: a list, not a single field
+    assert [u["value"] for u in body["upi_ids"]] == [
+        "meera@okhdfcbank",
+        "meera.work@okicici",
+    ]
 
     client_obj = Client.objects.get(pk=body["id"])
     assert client_obj.org == org  # org came from the session, not the request
@@ -50,10 +58,43 @@ def test_practitioner_creates_and_updates_a_client(practitioner, org):
 def test_upi_id_format_is_validated(practitioner):
     api, _ = practitioner
     resp = api.post(
-        "/api/clients/", {"first_name": "X", "upi_id": "not a upi id"}, format="json"
+        "/api/clients/",
+        {"first_name": "X", "upi_ids": [{"value": "not a upi id"}]},
+        format="json",
     )
     assert resp.status_code == 400
-    assert "upi_id" in resp.json()
+    assert "upi_ids" in resp.json()
+
+
+@pytest.mark.django_db
+def test_multiple_upi_ids_use_replace_semantics(practitioner):
+    """The list is replaced wholesale on update — empty list clears all."""
+    api, _ = practitioner
+    resp = api.post(
+        "/api/clients/",
+        {
+            "first_name": "Multi",
+            "upi_ids": [
+                {"value": "multi.home@okhdfcbank", "label": "Personal"},
+                {"value": "multi.spouse@okicici", "label": "Spouse"},
+            ],
+        },
+        format="json",
+    )
+    assert resp.status_code == 201
+    client_id = resp.json()["id"]
+    assert [u["value"] for u in resp.json()["upi_ids"]] == [
+        "multi.home@okhdfcbank",
+        "multi.spouse@okicici",
+    ]
+
+    resp = api.patch(
+        f"/api/clients/{client_id}/", {"upi_ids": [{"value": "multi.work@oksbi"}]}, format="json"
+    )
+    assert [u["value"] for u in resp.json()["upi_ids"]] == ["multi.work@oksbi"]
+
+    resp = api.patch(f"/api/clients/{client_id}/", {"upi_ids": []}, format="json")
+    assert resp.json()["upi_ids"] == []
 
 
 @pytest.mark.django_db

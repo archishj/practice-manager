@@ -1,5 +1,11 @@
 import { api } from "./client";
 
+export interface ClientUpiId {
+  id?: number;
+  value: string;
+  label: string;
+}
+
 export interface Client {
   id: number;
   first_name: string;
@@ -13,7 +19,7 @@ export interface Client {
   consent_to_email: boolean;
   consent_to_text: boolean;
   consent_on_file_at: string | null;
-  upi_id: string;
+  upi_ids: ClientUpiId[];
   default_rate_minor: number | null;
   default_currency: "INR" | "USD";
   default_rate: string | null;
@@ -32,7 +38,7 @@ export interface ClientPayload {
   consent_to_email?: boolean;
   consent_to_text?: boolean;
   consent_on_file_at?: string | null;
-  upi_id?: string;
+  upi_ids?: { value: string; label?: string }[];
   default_currency?: "INR" | "USD";
   default_rate?: string | null;
 }

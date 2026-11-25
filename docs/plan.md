@@ -103,7 +103,9 @@ Role enum: OWNER, ADMIN, PRACTITIONER, FRONT_DESK, BILLING, AUDITOR   # policy-r
 
 Client: org, firstName, lastName, dob, phone, email, emergencyContact,
         consentToEmail, consentToText, consentOnFileAt, archivedAt (soft-archive; PII never hard-deleted),
-        upiId? (Phase 6 match key), defaultRateMinor?, defaultCurrency (INR|USD, org default INR)
+        upiIds (0..n via ClientUpiId {value, label} — clients pay from personal/
+               spouse/work accounts; the Phase 6 matcher checks ALL of them),
+        defaultRateMinor?, defaultCurrency (INR|USD, org default INR)
 
 ClientDocument: client, kind (INTAKE|CONSENT|OTHER), originalFilename,
                 storedName (UUID), contentType, size, uploadedAt        # private dir, auth-gated access, DOC_VIEWED audited
@@ -307,7 +309,7 @@ Each phase ends demoable with a verification gate. Stop after any phase → cohe
 **Verify:** upload + view a doc (log shows the access); file not reachable via static URL guess; archived client hidden from default lists, reachable via flagged search; audit shows profile views.
 
 ### Phase 3 — Scheduling & resources (wk 3–5) — largest phase
-**Build:** `resources/` (types, capacity, availability rules + blackouts); `scheduling/` (appointment CRUD incl. **mode ONLINE/OFFLINE** — booking dialog toggle, ONLINE = no room + optional meeting link, OFFLINE = room optional at creation: without one the session is **roomPending** — amber "room needed" badge on the calendar event until a room is assigned, then the badge becomes the room name; a **"Room needed" card on the Today page** lists upcoming un-roomed OFFLINE sessions as the active reminder; assigning a room later re-validates conflicts; mode-specific client rates are a future option), reschedule, cancel w/ reason, CONFIRMED/NO_SHOW, buffered shadow columns + `ExclusionConstraint` (practitioner + each bookable resource), `RecurrenceSeries` (`dateutil.rrule` + `zoneinfo`), django-q2 materialization job (daily horizon extension), occurrence-vs-series edit semantics; React FullCalendar week/day grids with conflict errors rendered inline.
+**Build:** `resources/` (types, capacity, availability rules + blackouts); `scheduling/` (appointment CRUD incl. **mode ONLINE/OFFLINE** — booking dialog toggle, ONLINE = no room + optional meeting link, mode switchable per-session at any time while active (switching to online frees the room; back to offline = roomPending), OFFLINE = room optional at creation: without one the session is **roomPending** — amber "room needed" badge on the calendar event until a room is assigned, then the badge becomes the room name; a **"Room needed" card on the Today page** lists upcoming un-roomed OFFLINE sessions as the active reminder and **deep-links to the session's day**; assigning a room later re-validates conflicts; mode-specific client rates are a future option), reschedule, cancel w/ reason, CONFIRMED/NO_SHOW, **reopen** (canceled/no-show/completed → SCHEDULED, audited; the room is given back if still free, else the session reopens roomPending with a note), buffered shadow columns + `ExclusionConstraint` (practitioner + each bookable resource), `RecurrenceSeries` (`dateutil.rrule` + `zoneinfo`), django-q2 materialization job (daily horizon extension), occurrence-vs-series edit semantics; React FullCalendar week/day grids with conflict errors rendered inline.
 **Verify:** two browsers submit same slot concurrently → exactly one 409; weekly 15:00 series across Nov DST stays 15:00 local; 10-min buffer blocks back-to-back; blackout windows reject; cancel one occurrence leaves the series intact; "this and following" forks the series; **ONLINE session books with no room and no room-conflict, but still collides with the practitioner; an OFFLINE session created without a room shows the room-needed badge and appears on the Today card; assigning it a room 409s if that room is already taken; the calendar shows the room name once booked.**
 
 ### Phase 3.5 — Google Calendar connection (~4 days, after Phase 3)
@@ -336,6 +338,7 @@ two-way means polling + conflict resolution for little solo-practice gain.
 - **Link to sessions:** a matched entry creates a Payment tied to *that specific session* (or split across several sessions when one UPI payment covers many); Payment + Allocation + LedgerEntry in ONE transaction.
 - **Re-link:** move an entry's payment to a different session anytime — audited (`STATEMENT_RELINKED`); ledger corrections are new entries, never edits.
 - **Manual payments** (cash/card/cheque) still recordable alongside statement-matched UPI; refunds reverse allocations; balances always derived.
+- **Advance payments & credit balance:** a payment recorded with NO allocation = client credit (a `CREDIT` ledger entry). The client card shows the credit balance and "≈ N paid sessions" at the client's default rate, so prepayment is visible at a glance; completing a session offers to consume one paid session (tying the payment to that appointment for reconciliation). Formal prepaid packages (Phase 5) remain for bulk purchases — both coexist.
 - **Multi-currency:** INR default, USD supported; one currency per invoice, no in-app FX; ledger, reconciliation and client statements group by currency; Indian digit grouping (₹1,50,000) in display.
 - **Reconciliation report:** ledger sums == payments − refunds, per currency; plus an unmatched-entries review list and per-client statement with running balance.
 

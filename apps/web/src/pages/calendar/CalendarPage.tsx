@@ -4,7 +4,8 @@ import interactionPlugin from "@fullcalendar/interaction";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import type { EventDropArg, EventInput } from "@fullcalendar/core";
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { fetchMe } from "../../api/auth";
 import {
@@ -36,12 +37,24 @@ export default function CalendarPage() {
   const [bookingStart, setBookingStart] = useState<Date | null>(null);
   const [selected, setSelected] = useState<AppointmentEvent | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [searchParams] = useSearchParams();
 
   const meQuery = useQuery({ queryKey: ["me"], queryFn: fetchMe, staleTime: 60_000 });
   const roomsQuery = useQuery({
     queryKey: ["rooms"],
     queryFn: () => listResources("ROOM"),
   });
+
+  // Deep link: /calendar?date=YYYY-MM-DD opens on that exact day
+  // (the Today page's "Book a room" card uses this).
+  const deepLinkDate = searchParams.get("date");
+  const ready = meQuery.data !== undefined;
+  useEffect(() => {
+    if (ready && deepLinkDate) {
+      const api = calendarRef.current?.getApi();
+      api?.gotoDate(deepLinkDate);
+    }
+  }, [ready, deepLinkDate]);
 
   const refresh = () => calendarRef.current?.getApi().refetchEvents();
 

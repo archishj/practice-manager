@@ -201,6 +201,23 @@ class CancelView(_StatusActionView):
     target = AppointmentStatus.CANCELED
 
 
+class ReopenView(APIView):
+    """Reopen a canceled/no-show/completed session back to SCHEDULED — the
+    room is given back if still free, else the session reopens roomPending."""
+
+    required_actions = {"POST": ("schedule.manage",)}
+    permission_classes = [MethodActionPermission]
+
+    def post(self, request, pk):
+        appointment = _appointment(request, pk)
+        appointment, room_note = services.reopen_appointment(
+            appointment, request=request, actor=request.user
+        )
+        body = AppointmentSerializer(appointment).data
+        body["room_note"] = room_note
+        return Response(body)
+
+
 class RoomView(APIView):
     """Assign or unassign the room (the roomPending flow — plan §4 Phase 3)."""
 

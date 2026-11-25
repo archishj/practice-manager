@@ -81,7 +81,7 @@ export default function ClientsList() {
                   <td>{c.phone || "—"}</td>
                   <td>{c.email || "—"}</td>
                   <td>{formatMinor(c.default_rate_minor, c.default_currency)}</td>
-                  <td>{c.upi_id || "—"}</td>
+                  <td>{c.upi_ids?.length ? c.upi_ids.map((u) => u.value).join(", ") : "—"}</td>
                   <td>
                     {c.consent_to_email || c.consent_to_text ? (
                       <span className="pill pill-ok">Yes</span>

@@ -354,6 +354,62 @@ def transition_status(
     return appointment
 
 
+def reopen_appointment(
+    appointment: Appointment, *, request=None, actor=None
+) -> tuple[Appointment, str | None]:
+    """Reopen a canceled/no-show/completed session back to SCHEDULED (owner
+    request: status must be changeable after canceling). The room is given
+    back if still free; if someone took it meanwhile, the session reopens
+    as roomPending. Audited."""
+
+    if appointment.status not in (
+        AppointmentStatus.CANCELED,
+        AppointmentStatus.NO_SHOW,
+        AppointmentStatus.COMPLETED,
+    ):
+        raise SchedulingConflict("Only canceled, no-show, or completed sessions can reopen.")
+
+    room_note: str | None = None
+    with transaction.atomic():
+        appointment.status = AppointmentStatus.SCHEDULED
+        appointment.cancel_reason = ""
+        appointment.canceled_at = None
+        appointment.canceled_by = None
+        appointment.save()
+        # try to give the room back (savepoint: failure doesn't abort reopen)
+        last_row = (
+            appointment.resource_bookings.filter(is_active=False)
+            .select_related("resource")
+            .order_by("-id")
+            .first()
+        )
+        if last_row is not None:
+            last_row.is_active = True
+            last_row.buffered_start = appointment.buffered_start
+            last_row.buffered_end = appointment.buffered_end
+            try:
+                with transaction.atomic():
+                    last_row.save(
+                        update_fields=["is_active", "buffered_start", "buffered_end"]
+                    )
+                room_note = f"{last_row.resource.name} re-booked."
+            except IntegrityError:
+                room_note = (
+                    f"{last_row.resource.name} was booked by someone else meanwhile — "
+                    "pick another room."
+                )
+
+    audit(
+        Action.APPOINTMENT_REOPENED,
+        request=request,
+        actor=actor or appointment.practitioner,
+        org=appointment.org,
+        entity_type="appointment",
+        entity_id=appointment.pk,
+    )
+    return appointment, room_note
+
+
 # --------------------------------------------------------------------------
 # Recurrence
 # -------------------------------------------------------------------------- #

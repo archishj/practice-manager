@@ -1,6 +1,6 @@
 """Role-scoped serializers (plan §3): the serializer chosen per role decides
 what a role may EVER receive. A front-desk payload simply has no field for
-DOB, emergency contacts, or the UPI id; a billing payload has no demographic
+DOB, emergency contacts, or UPI ids; a billing payload has no demographic
 fields at all. Not hidden in the UI — absent from the data.
 """
 
@@ -13,12 +13,23 @@ from rest_framework import serializers
 
 from core.money import from_cents, to_cents
 
-from .models import Client, ClientDocument, DocumentKind
+from .models import Client, ClientDocument, ClientUpiId, DocumentKind
 
 UPI_VALIDATOR = RegexValidator(
     regex=r"^[\w.\-]{2,}@[a-zA-Z]{2,}$",
     message="Enter a valid UPI ID, e.g. aarav@okhdfcbank.",
 )
+
+
+class ClientUpiIdSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ClientUpiId
+        fields = ("id", "value", "label")
+
+
+class ClientUpiIdWriteSerializer(serializers.Serializer):
+    value = serializers.CharField(max_length=255, validators=[UPI_VALIDATOR])
+    label = serializers.CharField(max_length=100, required=False, allow_blank=True, default="")
 
 
 class ClientContactSerializer(serializers.ModelSerializer):
@@ -45,6 +56,7 @@ class ClientBillingSerializer(serializers.ModelSerializer):
     """Billing: payment-relevant fields only — no demographics."""
 
     display_name = serializers.CharField(read_only=True)
+    upi_ids = serializers.SerializerMethodField()
 
     class Meta:
         model = Client
@@ -52,17 +64,21 @@ class ClientBillingSerializer(serializers.ModelSerializer):
             "id",
             "display_name",
             "phone",
-            "upi_id",
+            "upi_ids",
             "default_rate_minor",
             "default_currency",
             "archived_at",
         )
+
+    def get_upi_ids(self, obj) -> list[str]:
+        return [u.value for u in obj.upi_ids.all()]
 
 
 class ClientFullSerializer(serializers.ModelSerializer):
     """Practitioner / owner: everything."""
 
     display_name = serializers.CharField(read_only=True)
+    upi_ids = ClientUpiIdSerializer(many=True, read_only=True)
     default_rate = serializers.SerializerMethodField()
 
     class Meta:
@@ -80,7 +96,7 @@ class ClientFullSerializer(serializers.ModelSerializer):
             "consent_to_email",
             "consent_to_text",
             "consent_on_file_at",
-            "upi_id",
+            "upi_ids",
             "default_rate_minor",
             "default_currency",
             "default_rate",
@@ -96,11 +112,13 @@ class ClientFullSerializer(serializers.ModelSerializer):
 
 class ClientWriteSerializer(serializers.ModelSerializer):
     """Create/update input. `default_rate` arrives as a decimal string
-    (e.g. "1500.00") and is stored as integer minor units — never a float."""
+    (e.g. "1500.00") and is stored as integer minor units — never a float.
+    `upi_ids` is a full-list replace (empty list clears)."""
 
     default_rate = serializers.DecimalField(
         max_digits=10, decimal_places=2, required=False, allow_null=True, write_only=True
     )
+    upi_ids = ClientUpiIdWriteSerializer(many=True, required=False, allow_empty=True)
 
     class Meta:
         model = Client
@@ -115,13 +133,12 @@ class ClientWriteSerializer(serializers.ModelSerializer):
             "consent_to_email",
             "consent_to_text",
             "consent_on_file_at",
-            "upi_id",
+            "upi_ids",
             "default_currency",
             "default_rate",
         )
         extra_kwargs = {
             "first_name": {"required": True},
-            "upi_id": {"required": False, "allow_blank": True, "validators": [UPI_VALIDATOR]},
         }
 
     def _apply_rate(self, validated_data):
@@ -130,11 +147,24 @@ class ClientWriteSerializer(serializers.ModelSerializer):
             validated_data["default_rate_minor"] = to_cents(rate) if rate is not None else None
         return validated_data
 
+    def _sync_upi_ids(self, client, upi_rows):
+        client.upi_ids.all().delete()
+        for row in upi_rows:
+            ClientUpiId.objects.create(
+                client=client, value=row["value"], label=row.get("label", "")
+            )
+
     def create(self, validated_data):
-        return super().create(self._apply_rate(validated_data))
+        upi_rows = validated_data.pop("upi_ids", [])
+        client = super().create(self._apply_rate(validated_data))
+        self._sync_upi_ids(client, upi_rows)
+        return client
 
     def update(self, instance, validated_data):
-        return super().update(instance, self._apply_rate(validated_data))
+        upi_rows = validated_data.pop("upi_ids", [])
+        client = super().update(instance, self._apply_rate(validated_data))
+        self._sync_upi_ids(client, upi_rows)
+        return client
 
 
 class DocumentSerializer(serializers.ModelSerializer):

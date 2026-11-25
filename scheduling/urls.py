@@ -41,6 +41,11 @@ urlpatterns = [
         name="appointment-cancel",
     ),
     path(
+        "appointments/<int:pk>/reopen/",
+        views.ReopenView.as_view(),
+        name="appointment-reopen",
+    ),
+    path(
         "appointments/<int:pk>/room/",
         views.RoomView.as_view(),
         name="appointment-room",

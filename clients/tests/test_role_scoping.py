@@ -6,21 +6,21 @@ from __future__ import annotations
 import pytest
 
 from audit.models import Action, AuditLog
+from clients.models import ClientUpiId
 
 
 @pytest.mark.django_db
 def test_practitioner_sees_everything_and_reading_is_audited(practitioner, make_client):
     api, _ = practitioner
-    client_obj = make_client(
-        dob="1990-05-01", emergency_contact_name="Kavya", upi_id="aarav@okhdfcbank"
-    )
+    client_obj = make_client(dob="1990-05-01", emergency_contact_name="Kavya")
+    ClientUpiId.objects.create(client=client_obj, value="aarav@okhdfcbank", label="Personal")
 
     resp = api.get(f"/api/clients/{client_obj.pk}/")
     assert resp.status_code == 200
     body = resp.json()
     assert body["dob"] == "1990-05-01"
     assert body["emergency_contact_name"] == "Kavya"
-    assert body["upi_id"] == "aarav@okhdfcbank"
+    assert [u["value"] for u in body["upi_ids"]] == ["aarav@okhdfcbank"]
 
     # PII reads leave a trail (plan §3)
     assert AuditLog.objects.filter(
@@ -31,9 +31,7 @@ def test_practitioner_sees_everything_and_reading_is_audited(practitioner, make_
 @pytest.mark.django_db
 def test_front_desk_sees_contact_only(frontdesk, make_client):
     api, _ = frontdesk
-    client_obj = make_client(
-        dob="1990-05-01", emergency_contact_name="Kavya", upi_id="aarav@okhdfcbank"
-    )
+    client_obj = make_client(dob="1990-05-01", emergency_contact_name="Kavya")
 
     resp = api.get(f"/api/clients/{client_obj.pk}/")
     assert resp.status_code == 200  # clients.view allows the read...
@@ -41,7 +39,7 @@ def test_front_desk_sees_contact_only(frontdesk, make_client):
     assert body["phone"] == "9810012345"
     # ...but the payload simply has no field for the sensitive parts
     assert "dob" not in body
-    assert "upi_id" not in body
+    assert "upi_ids" not in body
     assert "emergency_contact_name" not in body
     assert "default_rate_minor" not in body
 
@@ -50,11 +48,12 @@ def test_front_desk_sees_contact_only(frontdesk, make_client):
 def test_billing_sees_payment_fields_only(billing, make_client):
     api, _ = billing
     client_obj = make_client(dob="1990-05-01", emergency_contact_name="Kavya")
+    ClientUpiId.objects.create(client=client_obj, value="aarav@okhdfcbank")
 
     resp = api.get(f"/api/clients/{client_obj.pk}/")
     assert resp.status_code == 200
     body = resp.json()
-    assert "upi_id" in body
+    assert body["upi_ids"] == ["aarav@okhdfcbank"]
     assert "default_rate_minor" in body
     assert "dob" not in body
     assert "emergency_contact_name" not in body

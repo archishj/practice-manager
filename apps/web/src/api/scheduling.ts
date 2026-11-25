@@ -66,6 +66,11 @@ export const noShowAppointment = (id: number) =>
   api.post<AppointmentEvent>(`/api/appointments/${id}/no-show/`, {});
 export const cancelAppointment = (id: number, reason: string) =>
   api.post<AppointmentEvent>(`/api/appointments/${id}/cancel/`, { reason });
+export const reopenAppointment = (id: number) =>
+  api.post<AppointmentEvent & { room_note?: string | null }>(
+    `/api/appointments/${id}/reopen/`,
+    {},
+  );
 export const assignRoom = (id: number, roomId: number | null) =>
   api.post<AppointmentEvent>(`/api/appointments/${id}/room/`, { room_id: roomId });
 export const forkSeries = (id: number) =>

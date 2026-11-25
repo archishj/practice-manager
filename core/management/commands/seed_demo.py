@@ -16,7 +16,7 @@ from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
-from clients.models import Client
+from clients.models import Client, ClientUpiId
 from core.models import Organization
 from resources.models import AvailabilityRule, Resource, ResourceType, RuleKind
 from scheduling.models import Appointment, AppointmentStatus, SessionMode
@@ -92,20 +92,23 @@ class Command(BaseCommand):
 
         clients_created = 0
         for first, last, phone, email, upi, currency, rate, c_email, c_text in FAKE_CLIENTS:
-            _, created = Client.objects.get_or_create(
+            client_obj, created = Client.objects.get_or_create(
                 org=org,
                 phone=phone,
                 defaults={
                     "first_name": first,
                     "last_name": last,
                     "email": email,
-                    "upi_id": upi,
                     "default_currency": currency,
                     "default_rate_minor": rate,
                     "consent_to_email": c_email,
                     "consent_to_text": c_text,
                 },
             )
+            if upi:
+                ClientUpiId.objects.get_or_create(
+                    client=client_obj, value=upi, defaults={"label": "Primary"}
+                )
             clients_created += int(created)
         self.stdout.write(
             self.style.SUCCESS(
@@ -113,6 +116,13 @@ class Command(BaseCommand):
                 f"{len(FAKE_CLIENTS) - clients_created} exist (all synthetic)"
             )
         )
+
+        # Priya also pays from a work account — demonstrates multiple UPI ids
+        priya = Client.objects.filter(org=org, phone="9820067890").first()
+        if priya is not None:
+            ClientUpiId.objects.get_or_create(
+                client=priya, value="priya.work@okaxis", defaults={"label": "Work"}
+            )
 
         # One archived client so the Active/Archived toggle has something to show
         archived, _ = Client.objects.get_or_create(

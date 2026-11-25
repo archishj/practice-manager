@@ -8,6 +8,7 @@ import {
   confirmAppointment,
   forkSeries,
   noShowAppointment,
+  reopenAppointment,
   updateAppointment,
   type AppointmentEvent,
   type Resource,
@@ -30,6 +31,7 @@ export default function AppointmentModal({ appointment, rooms, onClose, onChange
   const [cancelMode, setCancelMode] = useState(false);
   const [reason, setReason] = useState("");
   const [meetingUrl, setMeetingUrl] = useState(appointment.meeting_url);
+  const [roomNote, setRoomNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const active = current.status === "SCHEDULED" || current.status === "CONFIRMED";
@@ -59,6 +61,19 @@ export default function AppointmentModal({ appointment, rooms, onClose, onChange
     ...mutationDefaults,
   });
   const fork = useMutation({ mutationFn: () => forkSeries(current.id), ...mutationDefaults });
+
+  // Reopen a canceled/no-show/completed session: updates in place so the
+  // room outcome (re-booked or taken meanwhile) is visible immediately.
+  const reopen = useMutation({
+    mutationFn: () => reopenAppointment(current.id),
+    onSuccess: (fresh) => {
+      setError(null);
+      setRoomNote(fresh.room_note ?? null);
+      setCurrent(fresh);
+      onChanged();
+    },
+    onError: friendlyError,
+  });
 
   // Mode + meeting link: apply → update in place (modal stays open)
   const mode = useMutation({
@@ -190,6 +205,8 @@ export default function AppointmentModal({ appointment, rooms, onClose, onChange
           </>
         )}
 
+        {roomNote && <p className="muted small">{roomNote}</p>}
+
         {current.mode === "ONLINE" && current.meeting_url && (
           <p className="muted small">
             Meeting link:{" "}
@@ -197,6 +214,18 @@ export default function AppointmentModal({ appointment, rooms, onClose, onChange
               {current.meeting_url}
             </a>
           </p>
+        )}
+
+        {!active && (
+          <div className="btn-row">
+            <button
+              className="btn-soft"
+              onClick={() => reopen.mutate()}
+              disabled={reopen.isPending}
+            >
+              {reopen.isPending ? "Reopening…" : "Reopen (back to scheduled)"}
+            </button>
+          </div>
         )}
 
         {cancelMode && active ? (

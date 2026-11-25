@@ -16,6 +16,11 @@ function whenLabel(iso: string): string {
   return `${day} ${when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
 }
 
+function localDateParam(iso: string): string {
+  // en-CA renders as YYYY-MM-DD (local) — the day the calendar should show
+  return new Intl.DateTimeFormat("en-CA").format(new Date(iso));
+}
+
 export default function Today() {
   const { data, isLoading, isError } = useQuery({
     queryKey: ["health"],
@@ -49,7 +54,7 @@ export default function Today() {
                   {whenLabel(a.start_at)} · {a.duration_min} min
                 </div>
               </div>
-              <Link className="btn-ghost" to="/calendar">
+              <Link className="btn-ghost" to={`/calendar?date=${localDateParam(a.start_at)}`}>
                 Book a room
               </Link>
             </div>

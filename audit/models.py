@@ -39,6 +39,7 @@ class Action(models.TextChoices):
     APPOINTMENT_COMPLETED = "APPOINTMENT_COMPLETED", "Appointment completed"
     APPOINTMENT_CANCELED = "APPOINTMENT_CANCELED", "Appointment canceled"
     APPOINTMENT_NO_SHOW = "APPOINTMENT_NO_SHOW", "No-show recorded"
+    APPOINTMENT_REOPENED = "APPOINTMENT_REOPENED", "Appointment reopened"
     ROOM_ASSIGNED = "ROOM_ASSIGNED", "Room assigned"
     ROOM_UNASSIGNED = "ROOM_UNASSIGNED", "Room unassigned"
     SERIES_CREATED = "SERIES_CREATED", "Recurring series created"

@@ -11,7 +11,7 @@ from .models import Client, ClientDocument
 
 @admin.register(Client)
 class ClientAdmin(admin.ModelAdmin):
-    list_display = ("display_name", "org", "phone", "upi_id", "default_currency", "archived_at")
+    list_display = ("display_name", "org", "phone", "default_currency", "archived_at")
     search_fields = ("first_name", "last_name", "phone", "email")
     list_filter = ("default_currency",)
 

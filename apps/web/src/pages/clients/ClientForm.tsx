@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
-import type { Client, ClientPayload } from "../../api/clients";
+import type { Client, ClientPayload, ClientUpiId } from "../../api/clients";
 
 interface Props {
   initial?: Client;
@@ -20,7 +20,11 @@ export default function ClientForm({ initial, submitLabel, onSubmit }: Props) {
   const [consentEmail, setConsentEmail] = useState(initial?.consent_to_email ?? false);
   const [consentText, setConsentText] = useState(initial?.consent_to_text ?? false);
   const [consentOnFileAt, setConsentOnFileAt] = useState(initial?.consent_on_file_at ?? "");
-  const [upiId, setUpiId] = useState(initial?.upi_id ?? "");
+  const [upiIds, setUpiIds] = useState<ClientUpiId[]>(
+    initial?.upi_ids?.length
+      ? initial.upi_ids.map((u) => ({ id: u.id, value: u.value, label: u.label }))
+      : [],
+  );
   const [defaultRate, setDefaultRate] = useState(initial?.default_rate ?? "");
   const [currency, setCurrency] = useState<"INR" | "USD">(initial?.default_currency ?? "INR");
   const [busy, setBusy] = useState(false);
@@ -42,7 +46,9 @@ export default function ClientForm({ initial, submitLabel, onSubmit }: Props) {
         consent_to_email: consentEmail,
         consent_to_text: consentText,
         consent_on_file_at: consentOnFileAt || null,
-        upi_id: upiId.trim(),
+        upi_ids: upiIds
+          .filter((u) => u.value.trim() !== "")
+          .map((u) => ({ value: u.value.trim(), label: u.label.trim() })),
         default_currency: currency,
         default_rate: defaultRate === "" ? null : defaultRate,
       });
@@ -105,14 +111,6 @@ export default function ClientForm({ initial, submitLabel, onSubmit }: Props) {
           />
         </label>
         <label className="field">
-          <span>UPI ID (payment matching)</span>
-          <input
-            value={upiId}
-            onChange={(e) => setUpiId(e.target.value)}
-            placeholder="name@okhdfcbank"
-          />
-        </label>
-        <label className="field">
           <span>Default session rate</span>
           <div className="rate-row">
             <select
@@ -130,6 +128,54 @@ export default function ClientForm({ initial, submitLabel, onSubmit }: Props) {
             />
           </div>
         </label>
+        <div className="field">
+          <span>UPI IDs (payment matching — a client may have several)</span>
+          {upiIds.length === 0 && (
+            <p className="muted small" style={{ margin: "4px 0" }}>
+              No UPI IDs yet — add the accounts they pay from.
+            </p>
+          )}
+          {upiIds.map((u, index) => (
+            <div className="rate-row" key={index} style={{ marginBottom: "6px" }}>
+              <input
+                value={u.value}
+                onChange={(e) => {
+                  const next = [...upiIds];
+                  next[index] = { ...next[index], value: e.target.value };
+                  setUpiIds(next);
+                }}
+                placeholder="name@okhdfcbank"
+                aria-label={`UPI ID ${index + 1}`}
+              />
+              <input
+                value={u.label}
+                onChange={(e) => {
+                  const next = [...upiIds];
+                  next[index] = { ...next[index], label: e.target.value };
+                  setUpiIds(next);
+                }}
+                placeholder="Personal / Spouse / Work"
+                aria-label={`UPI ID ${index + 1} label`}
+                style={{ maxWidth: "8rem" }}
+              />
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={`Remove UPI ID ${index + 1}`}
+                onClick={() => setUpiIds(upiIds.filter((_, i) => i !== index))}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => setUpiIds([...upiIds, { value: "", label: "" }])}
+          >
+            + Add UPI ID
+          </button>
+        </div>
       </div>
 
       <div className="consent-row">
