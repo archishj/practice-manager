@@ -34,6 +34,13 @@ class StatusView(APIView):
 
     def get(self, request):
         connection = GoogleConnection.objects.first()
+        calendar_url = None
+        if connection is not None:
+            calendar_url = (
+                f"https://calendar.google.com/calendar/r?cid={connection.calendar_id}"
+                if connection.calendar_id != "primary"
+                else "https://calendar.google.com/calendar/r"
+            )
         return Response(
             {
                 "configured": oauth.is_configured(),
@@ -42,6 +49,7 @@ class StatusView(APIView):
                 "calendar_id": connection.calendar_id if connection else None,
                 "use_initials": connection.use_initials if connection else False,
                 "last_synced_at": connection.last_synced_at if connection else None,
+                "calendar_url": calendar_url,
             }
         )
 

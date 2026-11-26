@@ -7,6 +7,7 @@ export interface GoogleStatus {
   calendar_id: string | null;
   use_initials: boolean;
   last_synced_at: string | null;
+  calendar_url: string | null;
 }
 
 export interface BusyInterval {

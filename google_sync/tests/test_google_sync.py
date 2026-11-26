@@ -158,6 +158,7 @@ def test_status_and_connect_without_configuration(practitioner):
         "calendar_id": None,
         "use_initials": False,
         "last_synced_at": None,
+        "calendar_url": None,
     }
     resp = api.post("/api/google/connect/", {})
     assert resp.status_code == 400

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { fetchMe } from "../../api/auth";
-import { fetchBusy } from "../../api/google";
+import { fetchBusy, getGoogleStatus } from "../../api/google";
 import {
   listAppointments,
   listResources,
@@ -44,6 +44,11 @@ export default function CalendarPage() {
   const roomsQuery = useQuery({
     queryKey: ["rooms"],
     queryFn: () => listResources("ROOM"),
+  });
+  const googleStatusQuery = useQuery({
+    queryKey: ["google-status"],
+    queryFn: () => getGoogleStatus(),
+    staleTime: 60_000,
   });
 
   // Deep link: /calendar?date=YYYY-MM-DD opens on that exact day
@@ -86,17 +91,29 @@ export default function CalendarPage() {
     <section>
       <div className="page-head">
         <h1>Calendar</h1>
-        <button
-          className="btn"
-          onClick={() => {
-            const next = new Date();
-            next.setMinutes(0, 0, 0);
-            next.setHours(next.getHours() + 1);
-            setBookingStart(next);
-          }}
-        >
-          New session
-        </button>
+        <div className="btn-row">
+          {googleStatusQuery.data?.connected && googleStatusQuery.data.calendar_url && (
+            <a
+              className="btn-ghost"
+              href={googleStatusQuery.data.calendar_url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open in Google Calendar ↗
+            </a>
+          )}
+          <button
+            className="btn"
+            onClick={() => {
+              const next = new Date();
+              next.setMinutes(0, 0, 0);
+              next.setHours(next.getHours() + 1);
+              setBookingStart(next);
+            }}
+          >
+            New session
+          </button>
+        </div>
       </div>
 
       {error && (
