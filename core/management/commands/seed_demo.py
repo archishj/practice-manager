@@ -50,6 +50,13 @@ FAKE_CLIENTS = [
 class Command(BaseCommand):
     help = "Seed the database with synthetic development data (idempotent)."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--with-appointments",
+            action="store_true",
+            help="Also seed fake appointments (dev only — never in production).",
+        )
+
     def handle(self, *args, **options) -> None:
         org, org_created = Organization.objects.get_or_create(
             name="Demo Practice",
@@ -165,8 +172,10 @@ class Command(BaseCommand):
                 note="Deep cleaning / maintenance",
             )
 
-        # A realistic week of sessions (only if none exist — dates move per run)
-        if not Appointment.objects.exists():
+        # A realistic week of sessions — SKIPPED in production (plan §3:
+        # PHI never leaves production; synthetic data is for dev only).
+        # Re-enable by calling `manage.py seed_demo --with-appointments`.
+        if options.get("with_appointments") and not Appointment.objects.exists():
             owner = User.objects.get(username="owner")
             tz = ZoneInfo(org.default_timezone)
             clients = {c.first_name: c for c in Client.objects.filter(org=org)}
