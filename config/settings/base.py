@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "scheduling.apps.SchedulingConfig",
     "notes.apps.NotesConfig",
     "billing.apps.BillingConfig",
+    "google_sync.apps.GoogleSyncConfig",
 ]
 
 MIDDLEWARE = [
@@ -133,6 +134,15 @@ SCHEDULING_BUFFER_AFTER_MIN = 10
 # How far ahead recurring series are materialized into concrete appointments
 RECURRENCE_HORIZON_MONTHS = 6
 
+# --- Google Calendar (Phase 3.5: one-way push + busy overlay) -------------- #
+# Set these in .env after creating your OAuth client (see README). Empty
+# means the feature shows its "not configured" guidance instead of erroring.
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+GOOGLE_CLIENT_SECRET = os.environ.get("GOOGLE_CLIENT_SECRET", "")
+GOOGLE_REDIRECT_URI = os.environ.get(
+    "GOOGLE_REDIRECT_URI", "http://localhost:8080/api/google/callback/"
+)
+
 X_FRAME_OPTIONS = "DENY"
 SECURE_CONTENT_TYPE_NOSNIFF = True
 
@@ -181,7 +191,7 @@ REST_FRAMEWORK = {
 # django-q2 — ORM broker (no Redis). Workers: python manage.py qcluster
 # --------------------------------------------------------------------------- #
 Q_CLUSTER = {
-    "ORM": "default",
+    "orm": "default",  # ORM broker (no Redis) — lowercase key is the one django-q2 reads
     "workers": 1,
     "timeout": 90,
     "retry": 360,

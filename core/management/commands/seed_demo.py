@@ -214,7 +214,7 @@ class Command(BaseCommand):
                 mode=SessionMode.OFFLINE,
                 start_at=ist_slot(-7, 16, 0),
                 duration_min=50,
-                room=room_a,
+                room=room_b,  # Room B has no hours rules → past/weekend dates always book
             )
             transition_status(sneha, AppointmentStatus.COMPLETED, actor=owner)
             kabir = create_appointment(
@@ -224,7 +224,7 @@ class Command(BaseCommand):
                 mode=SessionMode.OFFLINE,
                 start_at=ist_slot(-5, 15, 0),
                 duration_min=50,
-                room=room_a,
+                room=room_b,
             )
             transition_status(
                 kabir, AppointmentStatus.CANCELED, actor=owner, cancel_reason="Client unavailable"

@@ -6,7 +6,7 @@ session notes, invoicing, payment tracking, and resource management.
 The full build plan lives in [`docs/plan.md`](docs/plan.md) (phases 0–7,
 domain model, HIPAA posture, verification gates).
 
-**Status: Phase 3 (Scheduling, rooms, recurrence) complete.** Google Calendar lands in Phase 3.5; session notes in Phase 4.
+**Status: Phase 3.5 (Google Calendar) complete.** Session notes in Phase 4.
 
 ## Privacy ground rules (read before entering any real client data)
 
@@ -89,6 +89,35 @@ Peek at the trail (also read-only in Django admin under Audit):
 ```powershell
 docker compose exec db psql -U practice -d practice -c "SELECT * FROM audit_auditlog ORDER BY id DESC LIMIT 10;"
 ```
+
+Google Calendar (Phase 3.5) — one-way push + busy overlay:
+
+| Endpoint | What |
+|---|---|
+| `GET /api/google/status/` | configured/connected state, account email, initials mode |
+| `POST /api/google/connect/` | returns the Google consent URL (SPA redirects) |
+| `GET /api/google/callback/` | OAuth redirect target (state-protected) |
+| `POST /api/google/disconnect/` | revokes tokens + removes the connection |
+| `POST /api/google/settings/` | toggle initials-only event titles |
+| `GET /api/google/busy/?start=&end=` | freebusy intervals (times only, no titles) |
+
+### Google Calendar setup (one-time, ~5 minutes)
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com) → create/select a project
+2. **APIs & Services → Library** → search "Google Calendar API" → **Enable**
+3. **APIs & Services → OAuth consent screen** → External → fill app name and support
+   email → add yourself as a **test user** (saves you the verification review)
+4. **APIs & Services → Credentials** → **Create credentials → OAuth client ID** →
+   Web application → Authorized redirect URI: `http://localhost:8080/api/google/callback/`
+5. Copy the Client ID and Secret into your `.env`:
+   ```
+   GOOGLE_CLIENT_ID=xxxxxxxx.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=xxxxxxxx
+   ```
+6. `docker compose up -d --build` (recreates web + worker with the new env)
+7. In the app: **Settings → Connect Google Calendar** → consent → done. Your
+   sessions mirror automatically; personal Google busy times show as soft
+   blocks while booking.
 
 Scheduling API (Phase 3) — the calendar drives these; conflicts return
 friendly 409s backed by DB-level exclusion constraints:

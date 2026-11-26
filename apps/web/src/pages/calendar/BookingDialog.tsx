@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
 import { listClients } from "../../api/clients";
+import { fetchBusy, type BusyInterval } from "../../api/google";
 import {
   createAppointment,
   type BookingPayload,
@@ -55,6 +56,7 @@ export default function BookingDialog({ defaultStart, rooms, onClose, onSaved }:
       setError("Pick a valid date and time.");
       return;
     }
+    const end = new Date(start.getTime() + duration * 60_000);
     const payload: BookingPayload = {
       client_id: Number(clientId),
       mode,
@@ -69,7 +71,18 @@ export default function BookingDialog({ defaultStart, rooms, onClose, onSaved }:
         count: 26,
       };
     }
-    create.mutate(payload);
+    // Google busy overlay: soft warning on overlap — never a hard block
+    fetchBusy(start.toISOString(), end.toISOString())
+      .catch(() => [] as BusyInterval[])
+      .then((busy) => {
+        const overlaps = busy.some(
+          (b) => new Date(b.end) > start && new Date(b.start) < end,
+        );
+        if (overlaps && !window.confirm("This overlaps personal time on your Google calendar. Book anyway?")) {
+          return;
+        }
+        create.mutate(payload);
+      });
   }
 
   return (

@@ -7,6 +7,7 @@ import ClientNew from "./pages/clients/ClientNew";
 import ClientsList from "./pages/clients/ClientsList";
 import Login from "./pages/Login";
 import Placeholder from "./pages/Placeholder";
+import SettingsPage from "./pages/settings/SettingsPage";
 import Today from "./pages/Today";
 
 const NAV = [
@@ -95,6 +96,7 @@ export default function App() {
           <Route path="/clients" element={<ClientsList />} />
           <Route path="/clients/new" element={<ClientNew />} />
           <Route path="/clients/:id" element={<ClientDetail />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Placeholder />} />
         </Routes>
       </main>

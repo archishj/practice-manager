@@ -86,6 +86,9 @@ class Appointment(models.Model):
     )
     logistics_note = models.CharField(max_length=500, blank=True, default="")
     version = models.PositiveIntegerField(default=0)  # optimistic locking
+    google_event_id = models.CharField(
+        max_length=255, blank=True, default="", db_index=True
+    )  # Phase 3.5: the mirrored Google Calendar event
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

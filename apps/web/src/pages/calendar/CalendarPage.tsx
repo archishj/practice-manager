@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { fetchMe } from "../../api/auth";
+import { fetchBusy } from "../../api/google";
 import {
   listAppointments,
   listResources,
@@ -127,8 +128,23 @@ export default function CalendarPage() {
             info.jsEvent.preventDefault();
           }}
           events={(fetchInfo, success, failure) => {
-            listAppointments(fetchInfo.startStr, fetchInfo.endStr)
-              .then((list) => success(list.map(toFcEvent)))
+            // appointments + Google busy overlay (soft "personal" blocks —
+            // times only, never titles; warn on overlap, never block)
+            Promise.all([
+              listAppointments(fetchInfo.startStr, fetchInfo.endStr),
+              fetchBusy(fetchInfo.startStr, fetchInfo.endStr).catch(() => []),
+            ])
+              .then(([appointments, busy]) =>
+                success([
+                  ...appointments.map(toFcEvent),
+                  ...busy.map((b) => ({
+                    start: b.start,
+                    end: b.end,
+                    display: "background" as const,
+                    classNames: ["ev-busy"],
+                  })),
+                ]),
+              )
               .catch(failure);
           }}
         />

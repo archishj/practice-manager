@@ -16,7 +16,7 @@ import time
 from django.conf import settings
 from django.http import JsonResponse
 
-MFA_EXEMPT_API_PREFIXES = ("/api/auth/", "/api/health/")
+MFA_EXEMPT_API_PREFIXES = ("/api/auth/", "/api/health/", "/api/google/callback/")
 
 
 class VerifiedApiMiddleware:

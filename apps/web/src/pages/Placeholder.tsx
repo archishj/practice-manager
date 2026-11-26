@@ -17,11 +17,6 @@ const PAGES: Record<string, PageInfo> = {
     phase: 5,
     blurb: "Invoices from sessions, packages, payments, and the append-only ledger.",
   },
-  "/resources": {
-    title: "Resources",
-    phase: 3,
-    blurb: "Rooms, equipment, availability windows and blackouts.",
-  },
   "/settings": {
     title: "Settings",
     phase: 7,
