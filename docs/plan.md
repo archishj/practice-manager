@@ -1,10 +1,11 @@
 # Implementation Plan: Mental Health Practice Management Application
-**Version 4 — post Phase 3.5 · 2026-11-27**
+**Version 5 — post Phase 4 · 2026-11-27**
 
 **Completed so far:** Phase 0 (Foundation), Phase 1 (Auth/MFA/RBAC/audit),
 Phase 2 (Clients/docs/UPI list), Phase 3 (Scheduling/rooms/mode/reopen/recurrence),
-Phase 3.5 (Google Calendar push + busy overlay). 95+ tests, 15 commits on main,
-1 feature branch. **Next: Phase 4 (Session Notes).**
+Phase 3.5 (Google Calendar push + busy overlay), Phase 4 (Session notes:
+encrypted, signed-immutable, addenda). 108 tests, CI green.
+**Next: Phase 5 (Invoicing).**
 
 ---
 
@@ -459,7 +460,7 @@ richer rules.
 | 2 ✅ | Clients CRUD + private documents + multi-UPI | The simplest real module, end to end | The classic loop — list/detail/create/edit forms in React over a DRF API; private file handling; role-scoped payload shapes |
 | 3 ✅ | Calendar, rooms, recurrence, mode toggle, reopen | The domain heart; hardest data modeling | DB-level exclusion constraints; timestamptz vs wall-clock time; background jobs (recurrence materialization); interactive UI over complex state |
 | 3.5 ✅ | Google Calendar push + busy overlay + "Open in Google Calendar" link | The practitioner sees sessions on their phone | OAuth consent flows; encrypted token storage; async workers; freebusy API; timezone-aware event mirroring |
-| 4 | Session notes | The most sensitive data | Encryption by construction (envelope keys), immutability after signing, auditing every read |
+| 4 ✅ | Session notes | The most sensitive data | Encryption by construction (envelope keys), immutability after signing, auditing every read |
 | 5 | Invoices, packages | Read-side of money | Derived vs stored state; snapshotting (`serviceDate`); gap-free sequences via row locks |
 | 6 | Payments, bank-statement matching, ledger | Write-side of money | Transactions that must never half-happen; append-only journals; reconciliation; parsing real-world data with a review queue |
 | 7 | Polish + launch checklist | Safe to use for real | TLS/HSTS, backups you have actually restored, the operational meaning of "done" |
@@ -685,34 +686,36 @@ booking link ─▶ client picks an open slot ─▶ PENDING_PAYMENT hold (24h e
 
 ## 8. Session Log & Handoff (for the next build session)
 
-*Written at the close of the Phase 0-3.5 build session (2026-11-27).*
+*Written at the close of the Phase 4 build session (2026-11-27).*
 
 ### 8.1 Current state
 
 | Item | State |
 |---|---|
-| **Phases complete** | 0, 1, 2, 3, 3.5 |
-| **Tests** | 93+ passing, CI green |
+| **Phases complete** | 0, 1, 2, 3, 3.5, 4 |
+| **Tests** | 108 passing, CI green |
 | **Docker** | 4 containers: db, web, worker, nginx |
-| **Git** | main (14 commits, pushed) + feature/open-in-google-calendar (1 ahead, pushed) |
-| **Database** | 6 fake clients, 0 appointments, owner with MFA |
-| **Google OAuth** | Credentials in .env; userinfo.email scope fix deployed; owner should reconnect: Settings -> Connect |
-| **Next** | **Phase 4 - Session Notes** |
+| **Git** | main (picker + Phase 4 committed locally, not yet pushed) |
+| **Database** | 6 fake clients, 0 appointments (notes seed needs `--with-appointments`), owner with MFA |
+| **Notes** | API live: create/autosave/sign/addenda; content is envelope-encrypted (ciphertext + key ref in DB); signed rows refused by BOTH a Django guard and Postgres triggers; every content read audited (NOTE_VIEWED / NOTE_BREAK_GLASS_VIEWED); auditor role gets metadata only |
+| **Booking dialog** | Client is now a searchable picker (server-side `q` search, debounced, keyboard-navigable) instead of a dropdown |
+| **Next** | **Phase 5 - Invoicing** |
 
 ### 8.2 How to start the next session
 
-Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health practice management app - read docs/plan.md and continue with Phase 4 (Session Notes)."* That gives the new session the full plan without carrying this conversation's context.
+Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health practice management app - read docs/plan.md and continue with Phase 5 (Invoicing)."* That gives the new session the full plan without carrying this conversation's context.
 
-### 8.3 Key decisions from this session
+### 8.3 Key decisions from the Phase 4 session
 
 | Decision | Rationale |
 |---|---|
-| Native calendar (FullCalendar) over Google embed | An iframe is read-only - loses booking, conflicts, badges, modal actions, and the busy overlay |
-| "Open in Google Calendar" on a feature branch | Small addition, kept separate for the owner to merge when ready |
-| seed_demo --with-appointments (off by default) | Prevents fake sessions from mirroring to Google Calendar |
-| Worker container in compose | Processes async Google pushes + scheduled jobs |
-| croniter dependency | Required for django-q2 cron schedules |
-| Test settings module | Isolates private media per test run |
+| One data key per note, reused across edits + addenda | Matches the KeyProvider seam's intended use (same pattern as Google tokens); a raw dump still reveals nothing |
+| SOAP content stored as one opaque JSON blob | The backend never parses clinical text — `template` only tells the UI how to render; content stays opaque end-to-end |
+| Auditor gains a `notes.meta` action | Implements the plan §3 matrix row ("meta only"): auditors can confirm NOTE_* audit rows against real note metadata, never content |
+| Signed-note immutability in two layers | Django `save()`/`delete()` guards stop app code; Postgres triggers (migration 0002) stop raw SQL for ANY client — same pattern as the audit log |
+| Test keystore isolation (`config/settings/test.py`) | Note tests mint data keys; they must never pollute the real `.secrets/` keystore backing dev data |
+| `seed_demo --with-notes` | Off by default like `--with-appointments` (which it requires); signs Sneha's completed-session note with an addendum, leaves Priya's as a draft |
+| Booking dialog client picker | Server-side `q` search (existing clients endpoint), debounced like the Clients page; replaces the native dropdown — no new frontend dependency |
 
 ### 8.4 Phase 3.5 debugging log (so it's never repeated)
 
@@ -731,8 +734,9 @@ Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health
 
 ### 8.5 What to do before the next session
 
-1. **Complete the Google Calendar connection** - the scope fix is deployed; go to Settings -> Connect -> Google consent -> Allow
-2. **Merge or keep the feature branch** - git checkout main && git merge feature/open-in-google-calendar && git push when ready
-3. **Replace fake clients with real ones** - the 6 seeded names are synthetic
-4. **Change the dev password** - still practice-dev-1; change via Django admin (/admin)
-5. **Reference docs/plan.md in your next session's first prompt** - it contains the full architecture, schema, compliance, roadmap, and this handoff
+1. **Push the Phase 4 commits** - `git push` when ready (work is committed locally on main)
+2. **Try the note editor** - calendar → click a session → "Session note": create a draft (watch it autosave), sign it, then add an addendum. Two browser tabs editing one draft demonstrates the 409 + reload flow
+3. **Optionally seed fake notes** - `manage.py seed_demo --with-appointments --with-notes` (dev DB only; if Google Calendar is connected, the fake sessions will mirror to it — the reason both flags stay off by default)
+4. **Complete the Google Calendar connection** if not yet done - Settings -> Connect -> Google consent -> Allow
+5. **Change the dev password** - still practice-dev-1; change via Django admin (/admin)
+6. **Reference docs/plan.md in your next session's first prompt** - it contains the full architecture, schema, compliance, roadmap, and this handoff

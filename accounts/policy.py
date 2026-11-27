@@ -54,7 +54,9 @@ ROLE_ACTIONS: dict[str, frozenset[str]] = {
     ),
     # billing.view_billing = the limited client contact view from the matrix
     Role.BILLING: frozenset({"clients.view_billing", "billing.view", "billing.manage"}),
-    Role.AUDITOR: frozenset({"schedule.view", "clients.view_profile", "audit.view"}),
+    # notes.meta = the "meta only" note access from the matrix: an auditor may
+    # confirm NOTE_* audit rows against note metadata but never sees content.
+    Role.AUDITOR: frozenset({"schedule.view", "clients.view_profile", "audit.view", "notes.meta"}),
 }
 
 

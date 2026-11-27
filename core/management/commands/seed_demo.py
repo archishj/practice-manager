@@ -56,6 +56,12 @@ class Command(BaseCommand):
             action="store_true",
             help="Also seed fake appointments (dev only — never in production).",
         )
+        parser.add_argument(
+            "--with-notes",
+            action="store_true",
+            help="Also seed fake session notes on the seeded sessions "
+            "(requires --with-appointments; dev only).",
+        )
 
     def handle(self, *args, **options) -> None:
         org, org_created = Organization.objects.get_or_create(
@@ -252,5 +258,57 @@ class Command(BaseCommand):
             )
         else:
             self.stdout.write("appointments: exist, skipped")
+
+        # Phase 4: session notes (synthetic) — a signed note WITH an addendum on
+        # the completed session, plus an open draft. Requires the seeded week
+        # (--with-appointments); idempotent once any note exists.
+        if options.get("with_notes"):
+            from notes.models import NoteTemplate, SessionNote
+            from notes.services import add_addendum, create_note, sign_note
+
+            if not Appointment.objects.exists():
+                self.stdout.write("notes: skipped (no appointments — run --with-appointments)")
+            elif SessionNote.objects.exists():
+                self.stdout.write("notes: exist, skipped")
+            else:
+                def appt_for(first_name: str, status: str):
+                    return Appointment.objects.filter(
+                        org=org, client__first_name=first_name, status=status
+                    ).first()
+
+                sneha_appt = appt_for("Sneha", AppointmentStatus.COMPLETED)
+                priya_appt = appt_for("Priya", AppointmentStatus.CONFIRMED)
+
+                if sneha_appt is not None:
+                    signed = create_note(
+                        user=owner,
+                        appointment=sneha_appt,
+                        template=NoteTemplate.SOAP,
+                        content='{"s": "Reports lower anxiety this week.", '
+                        '"o": "Appeared engaged; full affect.", '
+                        '"a": "Adjustive progress continues.", '
+                        '"p": "Introduce breathing retraining next session."}',
+                    )
+                    sign_note(user=owner, note=signed)
+                    add_addendum(
+                        user=owner,
+                        note=signed,
+                        content="Correction: the session ran 60 minutes, not 50.",
+                    )
+                if priya_appt is not None:
+                    create_note(
+                        user=owner,
+                        appointment=priya_appt,
+                        template=NoteTemplate.FREEFORM,
+                        content="Draft — to be filled in after the session.",
+                    )
+                self.stdout.write(
+                    self.style.SUCCESS(
+                        f"notes: seeded ({sum(1 for _ in SessionNote.objects.all())} "
+                        "synthetic — one signed with an addendum, one draft)"
+                    )
+                )
+        else:
+            self.stdout.write("notes: skipped (use --with-notes)")
 
         self.stdout.write(self.style.SUCCESS("seed complete — all data is synthetic/fake"))

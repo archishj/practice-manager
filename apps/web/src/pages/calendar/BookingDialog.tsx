@@ -1,13 +1,13 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useState, type FormEvent } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
 import { ApiError } from "../../api/client";
-import { listClients } from "../../api/clients";
 import { fetchBusy, type BusyInterval } from "../../api/google";
 import {
   createAppointment,
   type BookingPayload,
   type Resource,
 } from "../../api/scheduling";
+import ClientSearchSelect from "./ClientSearchSelect";
 
 const DURATIONS = [30, 45, 50, 60, 75, 90];
 
@@ -31,18 +31,6 @@ export default function BookingDialog({ defaultStart, rooms, onClose, onSaved }:
   const [meetingUrl, setMeetingUrl] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const clientsQuery = useQuery({
-    queryKey: ["clients", "booking"],
-    queryFn: () => listClients("", ""),
-  });
-
-  useEffect(() => {
-    const list = clientsQuery.data;
-    if (!clientId && list && list.length > 0) {
-      setClientId(String(list[0].id));
-    }
-  }, [clientsQuery.data, clientId]);
-
   const create = useMutation({
     mutationFn: (payload: BookingPayload) => createAppointment(payload),
     onSuccess: onSaved,
@@ -51,6 +39,10 @@ export default function BookingDialog({ defaultStart, rooms, onClose, onSaved }:
   function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    if (!clientId) {
+      setError("Search for and choose a client first.");
+      return;
+    }
     const start = new Date(`${date}T${time}`);
     if (Number.isNaN(start.getTime())) {
       setError("Pick a valid date and time.");
@@ -107,16 +99,7 @@ export default function BookingDialog({ defaultStart, rooms, onClose, onSaved }:
         <form onSubmit={submit}>
           <label className="field">
             <span>Client</span>
-            <select value={clientId} onChange={(e) => setClientId(e.target.value)} required>
-              <option value="" disabled>
-                Choose a client…
-              </option>
-              {(clientsQuery.data ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.display_name || c.first_name}
-                </option>
-              ))}
-            </select>
+            <ClientSearchSelect onSelect={(c) => setClientId(c ? String(c.id) : "")} />
           </label>
 
           <div className="consent-row">

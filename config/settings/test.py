@@ -18,6 +18,14 @@ PRIVATE_MEDIA_ROOT = Path(
     os.environ.get("PM_TEST_MEDIA_ROOT") or tempfile.mkdtemp(prefix="pm-test-media-")
 )
 
+# Same isolation for the encryption keystore: Phase 4 note tests mint data
+# keys, and those must never land in the repo's real .secrets/ keystore
+# (which backs dev/production data). get_key_provider() caches one instance
+# per process, so this import-time path is the one that counts.
+KEY_FILE_PATH = Path(
+    os.environ.get("PM_TEST_KEY_FILE") or tempfile.mkdtemp(prefix="pm-test-keys-")
+) / "keyprovider.json"
+
 # Tests log in many times per minute; the production anon throttle is for
 # brute-force protection, not for the suite.
 REST_FRAMEWORK = {

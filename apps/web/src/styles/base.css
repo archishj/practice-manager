@@ -609,3 +609,152 @@ a.btn-ghost {
   margin-bottom: var(--space-3);
   font-size: 0.92rem;
 }
+
+/* Searchable client picker (booking dialog) */
+.picker {
+  position: relative;
+}
+.picker input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 1rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.picker input:focus {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -1px;
+}
+.picker-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-1);
+  max-height: 15rem;
+  overflow-y: auto;
+  z-index: 60;
+}
+.picker-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.picker-option:hover,
+.picker-option.active {
+  background: var(--color-primary-soft);
+}
+.picker-option-name {
+  font-weight: 500;
+}
+.picker-option-meta {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+.picker-meta {
+  padding: var(--space-2) var(--space-3);
+  font-size: 0.9rem;
+  color: var(--color-text-muted);
+}
+.picker-selected {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-soft);
+}
+.picker-selected-name {
+  font-weight: 500;
+}
+
+/* Session note editor (Phase 4) */
+.note-head-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.field textarea {
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 1rem;
+  font-family: var(--font-sans);
+  background: var(--color-surface);
+  color: var(--color-text);
+  resize: vertical;
+}
+.field textarea:focus {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -1px;
+}
+.note-soap {
+  display: flex;
+  flex-direction: column;
+}
+.note-freeform {
+  min-height: 12rem;
+}
+.note-read {
+  margin: 0;
+  padding: var(--space-2) 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--color-text);
+}
+.note-signed-meta {
+  margin-top: var(--space-3);
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+.note-addenda {
+  margin-top: var(--space-3);
+}
+.note-addenda h3 {
+  margin-bottom: var(--space-2);
+}
+.note-addendum {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.note-addendum-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+.note-addendum-compose {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+.note-addendum-compose textarea {
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 1rem;
+  font-family: var(--font-sans);
+  background: var(--color-surface);
+  color: var(--color-text);
+  resize: vertical;
+}

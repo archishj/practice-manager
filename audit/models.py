@@ -46,8 +46,12 @@ class Action(models.TextChoices):
     ROOM_UNASSIGNED = "ROOM_UNASSIGNED", "Room unassigned"
     SERIES_CREATED = "SERIES_CREATED", "Recurring series created"
     SERIES_FORKED = "SERIES_FORKED", "Series forked (this and following)"
+    # Phase 4 — session notes (every content read and write is audited)
+    NOTE_VIEWED = "NOTE_VIEWED", "Session note viewed"
+    NOTE_BREAK_GLASS_VIEWED = "NOTE_BREAK_GLASS_VIEWED", "Session note viewed (break-glass)"
+    NOTE_EDITED = "NOTE_EDITED", "Session note created or edited"
+    NOTE_SIGNED = "NOTE_SIGNED", "Session note signed"
     # Later phases (added as they become real):
-    # NOTE_VIEWED, NOTE_BREAK_GLASS_VIEWED, NOTE_EDITED, NOTE_SIGNED,
     # ROLE_CHANGED, INVOICE_VOIDED, STATEMENT_IMPORTED, ...
 
 

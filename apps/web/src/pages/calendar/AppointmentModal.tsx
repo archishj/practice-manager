@@ -14,6 +14,7 @@ import {
   type Resource,
 } from "../../api/scheduling";
 import { formatDate } from "../../utils/money";
+import NoteEditor from "./NoteEditor";
 
 interface Props {
   appointment: AppointmentEvent;
@@ -33,6 +34,7 @@ export default function AppointmentModal({ appointment, rooms, onClose, onChange
   const [meetingUrl, setMeetingUrl] = useState(appointment.meeting_url);
   const [roomNote, setRoomNote] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [showNote, setShowNote] = useState(false);
 
   const active = current.status === "SCHEDULED" || current.status === "CONFIRMED";
   const when = new Date(current.start_at);
@@ -206,6 +208,19 @@ export default function AppointmentModal({ appointment, rooms, onClose, onChange
         )}
 
         {roomNote && <p className="muted small">{roomNote}</p>}
+
+        {/* Session notes (Phase 4) — available whatever the session's status:
+            drafts usually follow a completed session, but notes may be started
+            earlier and are kept for canceled/no-show sessions too */}
+        <div className="btn-row">
+          <button className="btn-soft" onClick={() => setShowNote(true)}>
+            📝 Session note
+          </button>
+        </div>
+
+        {showNote && (
+          <NoteEditor appointmentId={current.id} onClose={() => setShowNote(false)} />
+        )}
 
         {current.mode === "ONLINE" && current.meeting_url && (
           <p className="muted small">

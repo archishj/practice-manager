@@ -6,7 +6,7 @@ session notes, invoicing, payment tracking, and resource management.
 The full build plan lives in [`docs/plan.md`](docs/plan.md) (phases 0–7,
 domain model, HIPAA posture, verification gates).
 
-**Status: Phase 3.5 (Google Calendar) complete.** Session notes in Phase 4.
+**Status: Phase 4 (Session Notes) complete.** Invoicing in Phase 5.
 
 ## Dev vs Live databases
 
