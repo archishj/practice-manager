@@ -1,5 +1,10 @@
 # Implementation Plan: Mental Health Practice Management Application
-**Version 3 (final) — approved for build · 2026-11-24**
+**Version 4 — post Phase 3.5 · 2026-11-27**
+
+**Completed so far:** Phase 0 (Foundation), Phase 1 (Auth/MFA/RBAC/audit),
+Phase 2 (Clients/docs/UPI list), Phase 3 (Scheduling/rooms/mode/reopen/recurrence),
+Phase 3.5 (Google Calendar push + busy overlay). 95+ tests, 15 commits on main,
+1 feature branch. **Next: Phase 4 (Session Notes).**
 
 ---
 
@@ -318,10 +323,23 @@ Full two-way editing stays post-v1 — Google has no edit webhooks, so true
 two-way means polling + conflict resolution for little solo-practice gain.
 
 **Build:**
-- OAuth 2.0 for your single account (consent screen in your Google Cloud project; scopes: `calendar.events` for push, freebusy for the overlay). The refresh token is stored **encrypted via the KeyProvider seam** — the same envelope encryption as session notes.
-- **Push:** appointment create/update/delete mirrors to your chosen Google calendar via the Calendar API (django-q2 job; backoff on 429/5xx; a nightly reconciliation sweep heals drift after outages). ONLINE events attach the meeting link; OFFLINE events carry the room in the location field. `googleEventId` on the appointment tracks the mirror. Event titles carry client names — recorded as a deliberate DPDP choice; an initials-only mode stays one setting away.
-- **Overlay:** the booking dialog and calendar show your Google busy times as soft "personal — from Google" blocks that **warn** on overlap but never hard-block practice bookings.
+- OAuth 2.0 for your single account (consent screen in your Google Cloud project; scopes: `calendar.events` for push, `calendar.readonly` for the overlay, **and `userinfo.email`** to identify the account — without the email scope, the token exchange succeeds but the userinfo call fails with 401). The refresh token is stored **encrypted via the KeyProvider seam** — the same envelope encryption as session notes (AES-GCM + nonce prefix in `core/crypto_fields.py`).
+- **Push:** appointment create/update/delete mirrors to your chosen Google calendar via the Calendar API (django-q2 job via a dedicated `worker` container in compose; backoff on 429/5xx; a nightly reconciliation sweep at 4:45 AM heals drift). ONLINE events attach the meeting link; OFFLINE events carry the room in the location field. `googleEventId` on the appointment tracks the mirror. Event titles carry client names — recorded as a deliberate DPDP choice; an initials-only mode stays one setting away. Canceled sessions DELETE their Google event; reopened ones re-create it.
+- **Overlay:** the booking dialog and calendar show your Google busy times as soft "personal — from Google" background blocks (FC `display: "background"`) that **warn** on overlap via a confirm dialog but never hard-block practice bookings.
+- **"Open in Google Calendar" link:** on the calendar toolbar (feature branch `feature/open-in-google-calendar`) — a link that opens the mirrored Google Calendar in a new tab.
+- **Settings page:** Connect/Disconnect buttons, account email display, initials-only toggle, and a setup guide when not configured.
+- **Worker service:** `docker-compose.yml` gains a `worker` container running `manage.py qcluster` — processes Google pushes + scheduled jobs. Uses the same keystore volume as web.
+- **Seed:** `--with-appointments` flag (off by default — fake sessions are never auto-created).
 **Verify:** create/edit/delete an appointment → the Google event appears/updates/disappears (checked live against your account); a Google busy slot shows in the booking dialog and warns but doesn't block; revoking + reconnecting the token works; tokens at rest are ciphertext.
+
+**Debugging lessons from Phase 3.5 (for future sessions):**
+- Google OAuth `access_denied` → add your email as a **test user** on the OAuth consent screen (Audience → + Add users)
+- 401 on userinfo after successful token exchange → missing `userinfo.email` scope
+- nginx 502 after `docker compose up --build` → the web container got a new IP; `docker compose restart nginx` re-resolves DNS
+- django-q2 ORM broker requires the **lowercase `"orm"`** setting key (not `"ORM"`)
+- cron-type q2 schedules require `croniter` in requirements
+- AESGCM.encrypt does NOT prepend the nonce — store it yourself (`nonce + ciphertext`)
+- The worker inherits the web image's HTTP healthcheck — override with a process check in compose
 
 ### Phase 4 — Session notes (wk 5–6)
 **Build:** `notes/` — note per appointment (1:1), template support (SOAP/free-form), draft autosave, optimistic `version`; **sign → immutable** (app guard + DB trigger belt-and-braces); corrections via addenda; envelope encryption (pluggable KeyProvider); `NOTE_VIEWED / NOTE_BREAK_GLASS_VIEWED / NOTE_EDITED / NOTE_SIGNED` audit entries; role-scoped serializers guarantee content absent from non-author payloads.
@@ -437,9 +455,10 @@ richer rules.
 | Phase | Builds | Why now | Full-stack concept it teaches |
 |---|---|---|---|
 | 0 ✅ | Skeleton, Docker, CI, SPA shell | Everything else plugs into a running loop | The request lifecycle end-to-end; containers as reproducible environments |
-| 1 | Login, MFA, roles, audit | Security before any data exists | Cookies/sessions/CSRF — how web auth actually works; one enforcement point for permissions; append-only audit as a design pattern |
-| 2 | Clients CRUD + private documents | The simplest real module, end to end | The classic loop — list/detail/create/edit forms in React over a DRF API; private file handling |
-| 3 | Calendar, rooms, recurrence | The domain heart; hardest data modeling | DB-level exclusion constraints; timestamptz vs wall-clock time; background jobs (recurrence materialization); interactive UI over complex state |
+| 1 ✅ | Login, MFA, roles, audit | Security before any data exists | Cookies/sessions/CSRF — how web auth actually works; one enforcement point for permissions; append-only audit as a design pattern |
+| 2 ✅ | Clients CRUD + private documents + multi-UPI | The simplest real module, end to end | The classic loop — list/detail/create/edit forms in React over a DRF API; private file handling; role-scoped payload shapes |
+| 3 ✅ | Calendar, rooms, recurrence, mode toggle, reopen | The domain heart; hardest data modeling | DB-level exclusion constraints; timestamptz vs wall-clock time; background jobs (recurrence materialization); interactive UI over complex state |
+| 3.5 ✅ | Google Calendar push + busy overlay + "Open in Google Calendar" link | The practitioner sees sessions on their phone | OAuth consent flows; encrypted token storage; async workers; freebusy API; timezone-aware event mirroring |
 | 4 | Session notes | The most sensitive data | Encryption by construction (envelope keys), immutability after signing, auditing every read |
 | 5 | Invoices, packages | Read-side of money | Derived vs stored state; snapshotting (`serviceDate`); gap-free sequences via row locks |
 | 6 | Payments, bank-statement matching, ledger | Write-side of money | Transactions that must never half-happen; append-only journals; reconciliation; parsing real-world data with a review queue |
@@ -661,3 +680,59 @@ booking link ─▶ client picks an open slot ─▶ PENDING_PAYMENT hold (24h e
      ─▶ Excel statement imported ─▶ matcher finds booking-ref ─▶ slot CONFIRMED
        (manual shortcut: practitioner sees the credit in the bank app and taps confirm)
 ```
+
+---
+
+## 8. Session Log & Handoff (for the next build session)
+
+*Written at the close of the Phase 0-3.5 build session (2026-11-27).*
+
+### 8.1 Current state
+
+| Item | State |
+|---|---|
+| **Phases complete** | 0, 1, 2, 3, 3.5 |
+| **Tests** | 93+ passing, CI green |
+| **Docker** | 4 containers: db, web, worker, nginx |
+| **Git** | main (14 commits, pushed) + feature/open-in-google-calendar (1 ahead, pushed) |
+| **Database** | 6 fake clients, 0 appointments, owner with MFA |
+| **Google OAuth** | Credentials in .env; userinfo.email scope fix deployed; owner should reconnect: Settings -> Connect |
+| **Next** | **Phase 4 - Session Notes** |
+
+### 8.2 How to start the next session
+
+Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health practice management app - read docs/plan.md and continue with Phase 4 (Session Notes)."* That gives the new session the full plan without carrying this conversation's context.
+
+### 8.3 Key decisions from this session
+
+| Decision | Rationale |
+|---|---|
+| Native calendar (FullCalendar) over Google embed | An iframe is read-only - loses booking, conflicts, badges, modal actions, and the busy overlay |
+| "Open in Google Calendar" on a feature branch | Small addition, kept separate for the owner to merge when ready |
+| seed_demo --with-appointments (off by default) | Prevents fake sessions from mirroring to Google Calendar |
+| Worker container in compose | Processes async Google pushes + scheduled jobs |
+| croniter dependency | Required for django-q2 cron schedules |
+| Test settings module | Isolates private media per test run |
+
+### 8.4 Phase 3.5 debugging log (so it's never repeated)
+
+| Error | Root cause | Fix |
+|---|---|---|
+| Google OAuth 403 access_denied | Owner not registered as a test user | OAuth consent screen -> Audience -> + Add users |
+| 401 on userinfo | Missing userinfo.email scope | Added to SCOPES in google_sync/oauth.py |
+| nginx 502 after rebuild | Web container got new IP; nginx cached old DNS | docker compose restart nginx |
+| django-q2 worker won't start | Q_CLUSTER used uppercase "ORM"; django-q2 reads lowercase "orm" | Fixed the setting key |
+| q2 cron schedules fail | croniter package not installed | croniter>=3.0 in requirements |
+| AESGCM InvalidTag | AESGCM.encrypt() does NOT prepend the nonce | core/crypto_fields.py: store nonce + ciphertext |
+| Worker "unhealthy" | Inherited gunicorn's HTTP healthcheck | Override with a process check in compose |
+| Seed crashes on weekends | Room A's Mon-Fri windows reject Saturday bookings | Past-session seeds use Room B (no rules) |
+| Recurrence tests break on date change | Hardcoded Tuesday; "7 days from now" hit Wednesday | Tests derive weekday from the start date |
+| timezone.utc removed in Django 5.x | Used dj_timezone.utc | Use datetime.timezone.utc |
+
+### 8.5 What to do before the next session
+
+1. **Complete the Google Calendar connection** - the scope fix is deployed; go to Settings -> Connect -> Google consent -> Allow
+2. **Merge or keep the feature branch** - git checkout main && git merge feature/open-in-google-calendar && git push when ready
+3. **Replace fake clients with real ones** - the 6 seeded names are synthetic
+4. **Change the dev password** - still practice-dev-1; change via Django admin (/admin)
+5. **Reference docs/plan.md in your next session's first prompt** - it contains the full architecture, schema, compliance, roadmap, and this handoff

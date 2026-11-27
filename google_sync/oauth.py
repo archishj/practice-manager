@@ -20,6 +20,7 @@ REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 SCOPES = [
     "https://www.googleapis.com/auth/calendar.events",  # push appointments
     "https://www.googleapis.com/auth/calendar.readonly",  # freebusy overlay
+    "https://www.googleapis.com/auth/userinfo.email",  # identify the account
 ]
 TIMEOUT = 15
 

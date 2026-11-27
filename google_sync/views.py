@@ -105,7 +105,12 @@ class CallbackView(APIView):
                 redirect["Location"] = "/settings?google=no-refresh-token"
                 return redirect
             email = oauth.fetch_user_email(access_token)
-        except Exception:  # noqa: BLE001 — land in the SPA with an error, not a 500
+        except Exception as exc:  # noqa: BLE001 — land in the SPA with an error, not a 500
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "Google callback failed: %s | code=%s...", type(exc).__name__, code[:20]
+            )
             redirect["Location"] = "/settings?google=error"
             return redirect
 
