@@ -468,6 +468,19 @@ a.btn-ghost {
   background: var(--color-danger);
   border-color: var(--color-danger);
 }
+/* Google busy overlay (Phase 3.5): soft hatched shading — times only, never
+   titles; warns on overlap in the booking dialog, never blocks a booking.
+   Without this the blocks render as FullCalendar's near-invisible default. */
+.fc .fc-bg-event.ev-busy {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(176, 125, 42, 0.22),
+    rgba(176, 125, 42, 0.22) 5px,
+    rgba(176, 125, 42, 0.07) 5px,
+    rgba(176, 125, 42, 0.07) 10px
+  );
+  border-left: 2px solid rgba(176, 125, 42, 0.55);
+}
 
 /* Modals */
 .modal-overlay {
