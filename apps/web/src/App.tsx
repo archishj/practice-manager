@@ -6,6 +6,7 @@ import ClientDetail from "./pages/clients/ClientDetail";
 import ClientNew from "./pages/clients/ClientNew";
 import ClientsList from "./pages/clients/ClientsList";
 import Login from "./pages/Login";
+import NotesPage from "./pages/notes/NotesPage";
 import Placeholder from "./pages/Placeholder";
 import SettingsPage from "./pages/settings/SettingsPage";
 import Today from "./pages/Today";
@@ -87,7 +88,7 @@ export default function App() {
             Log out
           </button>
         </div>
-        <div className="sidebar-foot muted">Phase 3 · Scheduling</div>
+        <div className="sidebar-foot muted">Phase 4 · Session Notes</div>
       </aside>
       <main className="content">
         <Routes>
@@ -96,6 +97,7 @@ export default function App() {
           <Route path="/clients" element={<ClientsList />} />
           <Route path="/clients/new" element={<ClientNew />} />
           <Route path="/clients/:id" element={<ClientDetail />} />
+          <Route path="/notes" element={<NotesPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Placeholder />} />
         </Routes>

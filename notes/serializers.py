@@ -67,6 +67,43 @@ class NoteDetailSerializer(NoteMetaSerializer):
         ]
 
 
+class NoteListSerializer(serializers.ModelSerializer):
+    """Worklist rows for the Session Notes tab: metadata plus appointment
+    context (client, session time). Content is NEVER part of list payloads —
+    opening a note goes through the audited appointment-scoped read."""
+
+    author_name = serializers.CharField(source="author.username", read_only=True)
+    client_name = serializers.CharField(source="client.display_name", read_only=True)
+    appointment_start_at = serializers.DateTimeField(
+        source="appointment.start_at", read_only=True
+    )
+    appointment_status = serializers.CharField(
+        source="appointment.status", read_only=True
+    )
+    addendum_count = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SessionNote
+        fields = (
+            "id",
+            "appointment_id",
+            "client_id",
+            "client_name",
+            "appointment_start_at",
+            "appointment_status",
+            "author_name",
+            "status",
+            "template",
+            "version",
+            "addendum_count",
+            "created_at",
+            "updated_at",
+        )
+
+    def get_addendum_count(self, obj) -> int:
+        return len(obj.addenda.all())
+
+
 class NoteCreateSerializer(serializers.Serializer):
     template = serializers.ChoiceField(
         choices=NoteTemplate.choices, required=False, default=NoteTemplate.SOAP

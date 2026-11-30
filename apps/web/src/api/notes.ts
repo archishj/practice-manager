@@ -2,6 +2,7 @@
 // the author (or a break-glass view) — the server decides, not the client.
 
 import { api } from "./client";
+import type { AppointmentEvent } from "./scheduling";
 
 export type NoteStatus = "DRAFT" | "SIGNED";
 export type NoteTemplate = "SOAP" | "FREEFORM";
@@ -30,6 +31,26 @@ export interface SessionNote {
   content?: string;
   addenda?: NoteAddendum[];
 }
+
+export interface NoteListEntry {
+  id: number;
+  appointment_id: number;
+  client_id: number;
+  client_name: string;
+  appointment_start_at: string;
+  appointment_status: AppointmentEvent["status"];
+  author_name: string;
+  status: NoteStatus;
+  template: NoteTemplate;
+  version: number;
+  addendum_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export const listNotes = () => api.get<NoteListEntry[]>("/api/notes/");
+
+export const listNotesNeeded = () => api.get<AppointmentEvent[]>("/api/notes/needed/");
 
 export const fetchNote = (appointmentId: number) =>
   api.get<SessionNote>(`/api/appointments/${appointmentId}/note/`);

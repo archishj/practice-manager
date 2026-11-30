@@ -265,6 +265,111 @@ def test_addendum_rejected_on_draft(practitioner, note_id):
 
 
 # --------------------------------------------------------------------------- #
+# Worklist endpoints: the Session Notes tab
+# --------------------------------------------------------------------------- #
+
+
+def test_notes_list_carries_context_but_never_content(practitioner, note_id):
+    api, _, note = note_id
+    resp = api.get("/api/notes/")
+    assert resp.status_code == 200
+    rows = resp.json()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["id"] == note["id"]
+    assert row["client_name"]  # appointment context for the worklist
+    assert row["appointment_status"] == "SCHEDULED"
+    # list payloads are metadata only — content never leaves the audited read
+    assert "content" not in row
+    assert "addenda" not in row
+
+
+def test_practitioner_worklist_is_author_scoped(
+    practitioner, other_practitioner, make_appointment
+):
+    api_a, user_a = practitioner
+    api_b, user_b = other_practitioner
+
+    note_a = api_a.post(
+        NOTE_PATH.format(appt=make_appointment(user_a).pk),
+        {"content": "mine"},
+        format="json",
+    ).json()
+    note_b = api_b.post(
+        NOTE_PATH.format(appt=make_appointment(user_b).pk),
+        {"content": "theirs"},
+        format="json",
+    ).json()
+
+    ids_a = {row["id"] for row in api_a.get("/api/notes/").json()}
+    ids_b = {row["id"] for row in api_b.get("/api/notes/").json()}
+    assert ids_a == {note_a["id"]}
+    assert ids_b == {note_b["id"]}
+
+
+def test_owner_and_auditor_see_the_full_worklist(
+    owner, auditor, practitioner, other_practitioner, make_appointment
+):
+    api_owner, _ = owner
+    api_aud, _ = auditor
+    api_a, user_a = practitioner
+    api_b, user_b = other_practitioner
+
+    for api, user in ((api_a, user_a), (api_b, user_b)):
+        assert (
+            api.post(
+                NOTE_PATH.format(appt=make_appointment(user).pk),
+                {"content": "note"},
+                format="json",
+            ).status_code
+            == 201
+        )
+
+    owner_rows = api_owner.get("/api/notes/").json()
+    auditor_rows = api_aud.get("/api/notes/").json()
+    assert len(owner_rows) == 2
+    assert len(auditor_rows) == 2
+    for row in owner_rows + auditor_rows:
+        assert "content" not in row
+
+
+def test_frontdesk_cannot_reach_worklists(frontdesk, auditor):
+    api_front, _ = frontdesk
+    api_aud, _ = auditor
+    assert api_front.get("/api/notes/").status_code == 403
+    assert api_front.get("/api/notes/needed/").status_code == 403
+    # the auditor reads metadata, not the writing worklist
+    assert api_aud.get("/api/notes/needed/").status_code == 403
+
+
+def test_needed_lists_completed_sessions_without_notes(practitioner, make_appointment):
+    api, user = practitioner
+    from scheduling.models import AppointmentStatus
+
+    done_unnoted = make_appointment(user, status=AppointmentStatus.COMPLETED, days_ahead=-1)
+    done_noted = make_appointment(user, status=AppointmentStatus.COMPLETED, days_ahead=-2)
+    upcoming = make_appointment(user)  # SCHEDULED, future
+
+    assert (
+        api.post(
+            NOTE_PATH.format(appt=done_noted.pk), {"content": "already written"}, format="json"
+        ).status_code
+        == 201
+    )
+
+    resp = api.get("/api/notes/needed/")
+    assert resp.status_code == 200
+    ids = {row["id"] for row in resp.json()}
+    assert done_unnoted.pk in ids
+    assert done_noted.pk not in ids  # has a note
+    assert upcoming.pk not in ids  # not completed yet
+    # rows carry the calendar payload shape (client_name etc.)
+    row = next(r for r in resp.json() if r["id"] == done_unnoted.pk)
+    assert row["client_name"]
+    assert row["status"] == "COMPLETED"
+
+
+# --------------------------------------------------------------------------- #
 # Encryption at rest
 # --------------------------------------------------------------------------- #
 

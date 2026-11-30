@@ -49,6 +49,14 @@ def assert_can_edit(user, note: SessionNote) -> None:
         raise PermissionDenied("Only the note's author may change it.")
 
 
+def sees_all_notes(user) -> bool:
+    """Whether the notes worklist spans the whole practice: owner/admin
+    (break-glass authority) and the auditor (meta-only lane). A practitioner
+    sees their own authored notes only (v1 author-only reads)."""
+    profile = get_staff_profile(user)
+    return profile is not None and profile.role in (Role.OWNER, Role.ADMIN, Role.AUDITOR)
+
+
 def _audit_note(action: Action, *, request, actor, note: SessionNote) -> None:
     """Metadata only — never note content (plan §3: logs stay safe by design)."""
     audit(

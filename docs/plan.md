@@ -693,11 +693,11 @@ booking link ─▶ client picks an open slot ─▶ PENDING_PAYMENT hold (24h e
 | Item | State |
 |---|---|
 | **Phases complete** | 0, 1, 2, 3, 3.5, 4 |
-| **Tests** | 108 passing, CI green |
+| **Tests** | 113 passing, CI green |
 | **Docker** | 4 containers: db, web, worker, nginx |
 | **Git** | main (picker + Phase 4 committed locally, not yet pushed) |
 | **Database** | 6 fake clients, 0 appointments (notes seed needs `--with-appointments`), owner with MFA |
-| **Notes** | API live: create/autosave/sign/addenda; content is envelope-encrypted (ciphertext + key ref in DB); signed rows refused by BOTH a Django guard and Postgres triggers; every content read audited (NOTE_VIEWED / NOTE_BREAK_GLASS_VIEWED); auditor role gets metadata only |
+| **Notes** | API live: create/autosave/sign/addenda; content is envelope-encrypted (ciphertext + key ref in DB); signed rows refused by BOTH a Django guard and Postgres triggers; every content read audited (NOTE_VIEWED / NOTE_BREAK_GLASS_VIEWED); auditor role gets metadata only. **The "Session Notes" tab works**: worklist of completed-without-note sessions, drafts, signed notes — opening any row reuses the audited NoteEditor |
 | **Booking dialog** | Client is now a searchable picker (server-side `q` search, debounced, keyboard-navigable) instead of a dropdown |
 | **Next** | **Phase 5 - Invoicing** |
 
@@ -735,7 +735,7 @@ Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health
 ### 8.5 What to do before the next session
 
 1. **Push the Phase 4 commits** - `git push` when ready (work is committed locally on main)
-2. **Try the note editor** - calendar → click a session → "Session note": create a draft (watch it autosave), sign it, then add an addendum. Two browser tabs editing one draft demonstrates the 409 + reload flow
+2. **Try the note editor** - either from the calendar (session → "Session note") or the **Session Notes tab** (worklist → "Write note"): create a draft (watch it autosave), sign it, then add an addendum. Two browser tabs editing one draft demonstrates the 409 + reload flow
 3. **Optionally seed fake notes** - `manage.py seed_demo --with-appointments --with-notes` (dev DB only; if Google Calendar is connected, the fake sessions will mirror to it — the reason both flags stay off by default)
 4. **Complete the Google Calendar connection** if not yet done - Settings -> Connect -> Google consent -> Allow
 5. **Change the dev password** - still practice-dev-1; change via Django admin (/admin)

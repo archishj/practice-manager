@@ -6,6 +6,16 @@ from . import views
 
 urlpatterns = [
     path(
+        "notes/",
+        views.NoteListView.as_view(),
+        name="note-list",
+    ),
+    path(
+        "notes/needed/",
+        views.NotesNeededView.as_view(),
+        name="notes-needed",
+    ),
+    path(
         "appointments/<int:pk>/note/",
         views.AppointmentNoteView.as_view(),
         name="appointment-note",

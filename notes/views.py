@@ -10,6 +10,7 @@ any content is decrypted or audited (plan §3).
 from __future__ import annotations
 
 from django.shortcuts import get_object_or_404
+from django.utils import timezone as dj_timezone
 from rest_framework import status
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
@@ -18,7 +19,8 @@ from rest_framework.views import APIView
 from accounts.policy import MethodActionPermission, can, get_org
 from audit.models import Action
 from audit.services import audit
-from scheduling.models import Appointment
+from scheduling.models import Appointment, AppointmentStatus
+from scheduling.serializers import AppointmentSerializer
 
 from . import services
 from .models import SessionNote
@@ -26,6 +28,7 @@ from .serializers import (
     AddendumCreateSerializer,
     NoteCreateSerializer,
     NoteDetailSerializer,
+    NoteListSerializer,
     NoteMetaSerializer,
     NoteUpdateSerializer,
 )
@@ -51,6 +54,53 @@ def _note_with_relations(request, pk):
         pk=pk,
         org=get_org(request.user),
     )
+
+
+class NoteListView(APIView):
+    """GET /api/notes/ — the Session Notes worklist (metadata only)."""
+
+    required_actions = {"GET": ("notes.view", "notes.meta")}
+    permission_classes = [MethodActionPermission]
+
+    def get(self, request):
+        org = get_org(request.user)
+        queryset = (
+            SessionNote.objects.filter(org=org)
+            .select_related("appointment", "client", "author")
+            .prefetch_related("addenda")
+            .order_by("-appointment__start_at")
+        )
+        if not services.sees_all_notes(request.user):
+            queryset = queryset.filter(author=request.user)
+        return Response(NoteListSerializer(queryset, many=True).data)
+
+
+class NotesNeededView(APIView):
+    """GET /api/notes/needed/ — completed past sessions still without a note.
+
+    The tab's worklist: what to write next. Auditor has no notes.view, so
+    this stays practitioner/owner only; a practitioner sees their own
+    sessions, owner/admin the whole practice.
+    """
+
+    required_actions = {"GET": ("notes.view",)}
+    permission_classes = [MethodActionPermission]
+
+    def get(self, request):
+        org = get_org(request.user)
+        queryset = Appointment.objects.filter(
+            org=org,
+            status=AppointmentStatus.COMPLETED,
+            start_at__lt=dj_timezone.now(),
+            note__isnull=True,
+        ).select_related("client", "practitioner")
+        if not services.sees_all_notes(request.user):
+            queryset = queryset.filter(practitioner=request.user)
+        queryset = (
+            queryset.prefetch_related("resource_bookings__resource")
+            .order_by("-start_at")[:200]
+        )
+        return Response(AppointmentSerializer(queryset, many=True).data)
 
 
 class AppointmentNoteView(APIView):
