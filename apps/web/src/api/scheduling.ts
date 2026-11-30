@@ -47,8 +47,13 @@ export interface BookingPayload {
   };
 }
 
+// encodeURIComponent: FullCalendar's ISO strings carry the browser's UTC
+// offset (e.g. +05:30) — a raw '+' would decode as a space server-side and
+// the view would silently fall back to its default window.
 export const listAppointments = (start: string, end: string) =>
-  api.get<AppointmentEvent[]>(`/api/appointments/?start=${start}&end=${end}`);
+  api.get<AppointmentEvent[]>(
+    `/api/appointments/?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+  );
 
 export const createAppointment = (payload: BookingPayload) =>
   api.post<AppointmentEvent>("/api/appointments/", payload);

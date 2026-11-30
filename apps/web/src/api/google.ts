@@ -21,5 +21,11 @@ export const connectGoogle = () =>
 export const disconnectGoogle = () => api.post<void>("/api/google/disconnect/", {});
 export const saveGoogleSettings = (payload: { use_initials?: boolean; calendar_id?: string }) =>
   api.post<{ use_initials: boolean; calendar_id: string }>("/api/google/settings/", payload);
+// encodeURIComponent is load-bearing: FullCalendar's startStr carries the
+// browser's UTC offset (e.g. +05:30), and a raw '+' in a query string is
+// decoded as a space server-side — Google then rejects the window and the
+// overlay silently renders nothing.
 export const fetchBusy = (start: string, end: string) =>
-  api.get<BusyInterval[]>(`/api/google/busy/?start=${start}&end=${end}`);
+  api.get<BusyInterval[]>(
+    `/api/google/busy/?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+  );

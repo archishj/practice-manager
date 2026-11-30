@@ -199,7 +199,45 @@ def test_busy_overlay_with_connection(practitioner, connection, monkeypatch):
         raise RuntimeError("down")
 
     monkeypatch.setattr(calendar_api, "fetch_busy", boom)
-    assert api.get("/api/google/busy/?start=x&end=y").status_code == 500 or True
-    # graceful path is handled inside the view; assert empty on exception:
     resp = api.get("/api/google/busy/?start=2026-11-30T00:00:00Z&end=2026-12-01T00:00:00Z")
     assert resp.json() == []
+
+
+@pytest.mark.django_db
+def test_busy_overlay_accepts_encoded_utc_offsets(practitioner, connection, monkeypatch):
+    """IST browsers: FullCalendar's startStr carries +05:30 and the SPA sends
+    it percent-encoded (%2B). The offset must reach Google intact — this is
+    the window the calendar overlay actually requests."""
+    api, _ = practitioner
+    seen = {}
+
+    def fake_fetch(calendar_id, token, start, end):
+        seen["start"] = start
+        seen["end"] = end
+        return [{"start": "2026-12-01T04:30:00Z", "end": "2026-12-01T05:30:00Z"}]
+
+    monkeypatch.setattr(calendar_api, "fetch_busy", fake_fetch)
+    resp = api.get(
+        "/api/google/busy/?start=2026-11-29T00:00:00%2B05:30&end=2026-12-06T00:00:00%2B05:30"
+    )
+    assert resp.status_code == 200
+    assert seen["start"] == "2026-11-29T00:00:00+05:30"  # offset survived
+    assert resp.json()[0]["start"] == "2026-12-01T04:30:00Z"
+
+
+@pytest.mark.django_db
+def test_busy_overlay_rejects_unencoded_plus_window(practitioner, connection, monkeypatch):
+    """The original bug: the SPA interpolated raw ISO strings into the query
+    string, so a raw '+' decoded to a space server-side; Google 400'd and the
+    view swallowed it into an invisible empty overlay. Now a malformed window
+    is a visible 400 and Google is never called with garbage."""
+    api, _ = practitioner
+    called = []
+    monkeypatch.setattr(calendar_api, "fetch_busy", lambda *a, **kw: called.append(1) or [])
+
+    # a literal '+' in a query string is exactly what Django decodes as a space
+    resp = api.get(
+        "/api/google/busy/?start=2026-11-29T00:00:00+05:30&end=2026-12-06T00:00:00+05:30"
+    )
+    assert resp.status_code == 400
+    assert called == []  # never forwarded to Google

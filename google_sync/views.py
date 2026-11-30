@@ -13,6 +13,7 @@ import secrets
 
 from django.http import HttpResponseRedirect
 from django.shortcuts import get_object_or_404
+from django.utils.dateparse import parse_datetime
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -207,7 +208,12 @@ class SettingsView(APIView):
 
 class BusyView(APIView):
     """The overlay: Google busy intervals for a range — times only, never
-    titles. Soft guidance while booking; never a hard block."""
+    titles. Soft guidance while booking; never a hard block.
+
+    Malformed windows get a 400 (visible in dev tools) rather than being
+    forwarded to Google, which would reject them and look like an empty
+    calendar. Genuine Google-side failures still degrade to [] — the overlay
+    never blocks the app because Google is slow or down."""
 
     required_actions = {"GET": ("schedule.view",)}
     permission_classes = [MethodActionPermission]
@@ -218,8 +224,17 @@ class BusyView(APIView):
             return Response([])
         start = request.query_params.get("start")
         end = request.query_params.get("end")
-        if not start or not end:
-            return Response({"detail": "start and end are required."}, status=400)
+        if (
+            not start
+            or not end
+            or parse_datetime(start) is None
+            or parse_datetime(end) is None
+        ):
+            return Response(
+                {"detail": "start and end must be ISO-8601 timestamps "
+                 "(encode '+' offsets as %2B)."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         try:
             token = connection.get_access_token()
             busy = calendar_api.fetch_busy(
