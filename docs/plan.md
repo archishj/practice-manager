@@ -717,7 +717,7 @@ Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health
 | `seed_demo --with-notes` | Off by default like `--with-appointments` (which it requires); signs Sneha's completed-session note with an addendum, leaves Priya's as a draft |
 | Booking dialog client picker | Server-side `q` search (existing clients endpoint), debounced like the Clients page; replaces the native dropdown — no new frontend dependency |
 
-### 8.4 Phase 3.5 debugging log (so it's never repeated)
+### 8.4 Debugging log (so it's never repeated)
 
 | Error | Root cause | Fix |
 |---|---|---|
@@ -731,6 +731,8 @@ Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health
 | Seed crashes on weekends | Room A's Mon-Fri windows reject Saturday bookings | Past-session seeds use Room B (no rules) |
 | Recurrence tests break on date change | Hardcoded Tuesday; "7 days from now" hit Wednesday | Tests derive weekday from the start date |
 | timezone.utc removed in Django 5.x | Used dj_timezone.utc | Use datetime.timezone.utc |
+| Host can't decrypt Google tokens / notes (KeyError on key ref, or silent empty busy overlay from host-run code) | Two keystores: the host venv uses repo `.secrets/`, containers use the `keystore` Docker volume — data encrypted inside the stack carries volume-store key references the host store lacks | Run encryption-backed flows inside the stack (`docker compose exec web …`), or copy the volume keystore to `.secrets/` before host-runserver dev; tests use their own isolated keystore |
+| Google busy blocks invisible on the calendar | `ev-busy` class rendered but never styled — FullCalendar's default bg-event tint is near-invisible | base.css hatched `.fc .fc-bg-event.ev-busy` + legend under the calendar |
 
 ### 8.5 What to do before the next session
 
