@@ -48,11 +48,22 @@ def owner(verified_client, org):
 
 
 @pytest.fixture
-def make_appointment(org):
+def make_client(org):
+    def _make(first_name="Aarav", last_name="Sharma", **kwargs):
+        return Client.objects.create(
+            org=org, first_name=first_name, last_name=last_name, **kwargs
+        )
+
+    return _make
+
+
+@pytest.fixture
+def make_appointment(org, make_client):
     """An appointment for the given practitioner user (defaults: tomorrow)."""
 
-    def _make(user, status=AppointmentStatus.SCHEDULED, days_ahead=1):
-        client = Client.objects.create(org=org, first_name="Aarav", last_name="Sharma")
+    def _make(user, status=AppointmentStatus.SCHEDULED, days_ahead=1, client=None):
+        if client is None:
+            client = make_client()
         start = dj_timezone.now() + timedelta(days=days_ahead)
         return Appointment.objects.create(
             org=org,

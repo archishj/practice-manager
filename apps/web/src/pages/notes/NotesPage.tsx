@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import type { Client } from "../../api/clients";
 import { listNotes, listNotesNeeded, type NoteListEntry } from "../../api/notes";
 import type { AppointmentEvent } from "../../api/scheduling";
+import ClientSearchSelect from "../../components/ClientSearchSelect";
 import NoteEditor from "../calendar/NoteEditor";
 
 function when(iso: string): string {
@@ -24,14 +26,23 @@ function day(iso: string): string {
 export default function NotesPage() {
   const queryClient = useQueryClient();
   const [openApptId, setOpenApptId] = useState<number | null>(null);
+  const [clientFilter, setClientFilter] = useState<Client | null>(null);
+  const filterId = clientFilter?.id;
 
-  const neededQuery = useQuery({ queryKey: ["notes-needed"], queryFn: listNotesNeeded });
-  const notesQuery = useQuery({ queryKey: ["notes-list"], queryFn: listNotes });
+  const neededQuery = useQuery({
+    queryKey: ["notes-needed", filterId],
+    queryFn: () => listNotesNeeded(filterId),
+  });
+  const notesQuery = useQuery({
+    queryKey: ["notes-list", filterId],
+    queryFn: () => listNotes(filterId),
+  });
 
   const needed = neededQuery.data ?? [];
   const notes = notesQuery.data ?? [];
   const drafts = notes.filter((n) => n.status === "DRAFT");
   const signed = notes.filter((n) => n.status === "SIGNED");
+  const filterName = clientFilter ? clientFilter.display_name || clientFilter.first_name : null;
 
   function closeEditor() {
     setOpenApptId(null);
@@ -48,13 +59,31 @@ export default function NotesPage() {
         corrections arrive as addenda beneath the note.
       </p>
 
+      {/* Client filter: search any client (archived included) to see only
+          their sessions across all three lists below */}
+      <div className="toolbar">
+        <div className="picker-wrap">
+          <ClientSearchSelect
+            includeArchived={true}
+            onSelect={(c) => setClientFilter(c)}
+          />
+        </div>
+        {filterName && (
+          <span className="muted small">
+            Showing only {filterName}&rsquo;s notes
+          </span>
+        )}
+      </div>
+
       <div className="card">
         <h2>📝 Sessions needing a note ({needed.length})</h2>
         {neededQuery.isLoading && <p className="muted">Loading…</p>}
         {neededQuery.isError && <p className="muted">Could not load the worklist.</p>}
         {!neededQuery.isLoading && !neededQuery.isError && needed.length === 0 && (
           <p className="muted small">
-            Nothing pending — every completed session already has a note.
+            {filterName
+              ? `Nothing pending for ${filterName} — every completed session has a note.`
+              : "Nothing pending — every completed session already has a note."}
           </p>
         )}
         {needed.map((a: AppointmentEvent) => (
@@ -75,7 +104,9 @@ export default function NotesPage() {
       <div className="card">
         <h2>✍️ Drafts ({drafts.length})</h2>
         {notesQuery.data !== undefined && drafts.length === 0 && (
-          <p className="muted small">No open drafts.</p>
+          <p className="muted small">
+            {filterName ? `No open drafts for ${filterName}.` : "No open drafts."}
+          </p>
         )}
         {drafts.map((n: NoteListEntry) => (
           <div className="doc-row" key={n.id}>
@@ -95,7 +126,9 @@ export default function NotesPage() {
       <div className="card">
         <h2>🔒 Signed notes ({signed.length})</h2>
         {notesQuery.data !== undefined && signed.length === 0 && (
-          <p className="muted small">No signed notes yet.</p>
+          <p className="muted small">
+            {filterName ? `No signed notes for ${filterName} yet.` : "No signed notes yet."}
+          </p>
         )}
         {signed.map((n: NoteListEntry) => (
           <div className="doc-row" key={n.id}>

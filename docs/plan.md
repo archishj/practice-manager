@@ -740,6 +740,7 @@ Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health
 1. **Push the Phase 4 commits** - `git push` when ready (work is committed locally on main)
 2. **Try the note editor** - either from the calendar (session → "Session note") or the **Session Notes tab** (worklist → "Write note"): create a draft (watch it autosave), sign it, then add an addendum. Two browser tabs editing one draft demonstrates the 409 + reload flow
 3. **Optionally seed fake notes** - `manage.py seed_demo --with-appointments --with-notes` (dev DB only; if Google Calendar is connected, the fake sessions will mirror to it — the reason both flags stay off by default)
-4. **Complete the Google Calendar connection** if not yet done - Settings -> Connect -> Google consent -> Allow
-5. **Change the dev password** - still practice-dev-1; change via Django admin (/admin)
-6. **Reference docs/plan.md in your next session's first prompt** - it contains the full architecture, schema, compliance, roadmap, and this handoff
+4. **Demo data with Google connected (safe):** the `--with-demo-week` flag seeds past-only sessions + notes that the nightly sweep structurally ignores (it only re-pushes ACTIVE appointments). The creation pushes still enqueue, so: `docker compose stop worker` → `docker compose exec web python manage.py seed_demo --with-demo-week` → purge the queue (`docker compose exec web python manage.py shell -c "from django_q.models import OrmQ; OrmQ.objects.all().delete()"`) → `docker compose start worker`. Idempotent via the `demo-seed` logistics marker; safe alongside real data
+5. **Complete the Google Calendar connection** if not yet done - Settings -> Connect -> Google consent -> Allow
+6. **Change the dev password** - still practice-dev-1; change via Django admin (/admin)
+7. **Reference docs/plan.md in your next session's first prompt** - it contains the full architecture, schema, compliance, roadmap, and this handoff

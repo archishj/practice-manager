@@ -48,9 +48,13 @@ export interface NoteListEntry {
   updated_at: string;
 }
 
-export const listNotes = () => api.get<NoteListEntry[]>("/api/notes/");
+export const listNotes = (clientId?: number) =>
+  api.get<NoteListEntry[]>(`/api/notes/${clientId ? `?client_id=${clientId}` : ""}`);
 
-export const listNotesNeeded = () => api.get<AppointmentEvent[]>("/api/notes/needed/");
+export const listNotesNeeded = (clientId?: number) =>
+  api.get<AppointmentEvent[]>(
+    `/api/notes/needed/${clientId ? `?client_id=${clientId}` : ""}`,
+  );
 
 export const fetchNote = (appointmentId: number) =>
   api.get<SessionNote>(`/api/appointments/${appointmentId}/note/`);

@@ -7,7 +7,7 @@ import {
   type BookingPayload,
   type Resource,
 } from "../../api/scheduling";
-import ClientSearchSelect from "./ClientSearchSelect";
+import ClientSearchSelect from "../../components/ClientSearchSelect";
 
 const DURATIONS = [30, 45, 50, 60, 75, 90];
 

@@ -1,19 +1,22 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { listClients, type Client } from "../../api/clients";
+import { listClients, type Client } from "../api/clients";
 
 interface Props {
   /** Called with the chosen client, or null when the choice is cleared. */
   onSelect: (client: Client | null) => void;
+  /** Include archived clients in results (notes outlive archiving — the
+   *  Session Notes tab must find them; the booking dialog keeps the
+   *  active-only default). */
+  includeArchived?: boolean;
 }
 
 /**
- * Searchable client picker for the booking dialog.
+ * Shared searchable client picker (booking dialog + Session Notes tab).
  * Server-side search (same `q` param as the Clients page), debounced like
- * ClientsList, keyboard-navigable, active clients only — archived ones are
- * excluded, matching the old <select> behavior.
+ * ClientsList, keyboard-navigable.
  */
-export default function ClientSearchSelect({ onSelect }: Props) {
+export default function ClientSearchSelect({ onSelect, includeArchived = false }: Props) {
   const [selected, setSelected] = useState<Client | null>(null);
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -40,8 +43,8 @@ export default function ClientSearchSelect({ onSelect }: Props) {
   }, []);
 
   const results = useQuery({
-    queryKey: ["clients", "search", debounced],
-    queryFn: () => listClients(debounced, ""),
+    queryKey: ["clients", "search", debounced, includeArchived],
+    queryFn: () => listClients(debounced, includeArchived ? "include" : ""),
     enabled: open && !selected,
   });
 
@@ -121,7 +124,7 @@ export default function ClientSearchSelect({ onSelect }: Props) {
             <li className="picker-meta">Searching…</li>
           ) : clients.length === 0 ? (
             <li className="picker-meta">
-              {debounced ? "No clients match." : "No active clients — create one first."}
+              {debounced ? "No clients match." : "No clients yet."}
             </li>
           ) : (
             clients.map((c, i) => (
@@ -133,7 +136,10 @@ export default function ClientSearchSelect({ onSelect }: Props) {
                 onMouseEnter={() => setActiveIndex(i)}
                 onClick={() => choose(c)}
               >
-                <span className="picker-option-name">{c.display_name || c.first_name}</span>
+                <span className="picker-option-name">
+                  {c.display_name || c.first_name}
+                  {c.archived_at && <span className="pill pill-muted">Archived</span>}
+                </span>
                 <span className="picker-option-meta">
                   {[c.phone, c.email].filter(Boolean).join(" · ") || "no contact info"}
                 </span>

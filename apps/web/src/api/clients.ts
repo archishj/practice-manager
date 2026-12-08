@@ -52,7 +52,7 @@ export interface ClientDocument {
   uploaded_at: string;
 }
 
-export const listClients = (q: string, archived: "" | "only") =>
+export const listClients = (q: string, archived: "" | "only" | "include") =>
   api.get<Client[]>(`/api/clients/?q=${encodeURIComponent(q)}&archived=${archived}`);
 
 export const fetchClient = (id: string) => api.get<Client>(`/api/clients/${id}/`);

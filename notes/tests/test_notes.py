@@ -369,6 +369,41 @@ def test_needed_lists_completed_sessions_without_notes(practitioner, make_appoin
     assert row["status"] == "COMPLETED"
 
 
+def test_worklists_filter_by_client(practitioner, make_appointment, make_client):
+    """The Session Notes tab client search: both the notes list and the
+    needed-worklist narrow to one client."""
+    api, user = practitioner
+    from scheduling.models import AppointmentStatus
+
+    aarav = make_client(first_name="Aarav", last_name="Sharma")
+    priya = make_client(first_name="Priya", last_name="Patel")
+
+    def appt_for(client, days_ahead, status):
+        return make_appointment(user, status=status, days_ahead=days_ahead, client=client)
+
+    aarav_noted = appt_for(aarav, -1, AppointmentStatus.COMPLETED)
+    priya_unnoted = appt_for(priya, -2, AppointmentStatus.COMPLETED)
+    assert (
+        api.post(
+            NOTE_PATH.format(appt=aarav_noted.pk), {"content": "aarav note"}, format="json"
+        ).status_code
+        == 201
+    )
+
+    only_aarav = api.get(f"/api/notes/?client_id={aarav.pk}").json()
+    assert [row["client_name"] for row in only_aarav] == ["Aarav Sharma"]
+    assert all(row["client_id"] == aarav.pk for row in only_aarav)
+
+    needed_aarav = api.get(f"/api/notes/needed/?client_id={aarav.pk}").json()
+    assert needed_aarav == []  # Aarav's completed session has a note
+
+    needed_priya = api.get(f"/api/notes/needed/?client_id={priya.pk}").json()
+    assert [row["id"] for row in needed_priya] == [priya_unnoted.pk]
+
+    # non-numeric client_id is ignored, not a 500
+    assert api.get("/api/notes/?client_id=all").status_code == 200
+
+
 # --------------------------------------------------------------------------- #
 # Encryption at rest
 # --------------------------------------------------------------------------- #

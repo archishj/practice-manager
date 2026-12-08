@@ -30,6 +30,10 @@ User = get_user_model()
 
 DEV_PASSWORD = "practice-dev-1"
 
+# Marks rows created by --with-demo-week so the flag is idempotent even when
+# real sessions already exist in the calendar.
+DEMO_MARKER = "demo-seed"
+
 # first, last, phone, email, upi_id, currency, default_rate_minor, consent_email, consent_text
 FAKE_CLIENTS = [
     ("Aarav", "Sharma", "9810012345", "aarav.sharma@example.test",
@@ -61,6 +65,15 @@ class Command(BaseCommand):
             action="store_true",
             help="Also seed fake session notes on the seeded sessions "
             "(requires --with-appointments; dev only).",
+        )
+        parser.add_argument(
+            "--with-demo-week",
+            action="store_true",
+            help="Seed a PAST-ONLY demo week (completed/no-show sessions plus "
+            "notes) alongside existing data. Terminal states are never "
+            "swept by the Google reconcile job, so nothing mirrors to your "
+            "real Google calendar (stop the worker while seeding and purge "
+            "the q2 queue afterwards; dev only).",
         )
 
     def handle(self, *args, **options) -> None:
@@ -258,6 +271,99 @@ class Command(BaseCommand):
             )
         else:
             self.stdout.write("appointments: exist, skipped")
+
+        # Past-only demo week (Phase 4, user request): terminal-state sessions
+        # plus notes so the Session Notes tab shows its three sections with
+        # realistic data. Designed to be Google-safe by construction:
+        # reconcile_upcoming only re-pushes ACTIVE (scheduled/confirmed)
+        # appointments, so completed/no-show rows can never mirror — but the
+        # immediate create pushes must still be purged if the worker runs
+        # (docs/plan.md §8.5 has the procedure).
+        if options.get("with_demo_week"):
+            if Appointment.objects.filter(logistics_note=DEMO_MARKER).exists():
+                self.stdout.write("demo week: exists, skipped")
+            else:
+                from notes.models import NoteTemplate
+                from notes.services import add_addendum, create_note, sign_note
+
+                owner = User.objects.get(username="owner")
+                tz = ZoneInfo(org.default_timezone)
+                clients = {c.first_name: c for c in Client.objects.filter(org=org)}
+
+                def past_slot(days_ago: int, hour: int, minute: int = 0):
+                    local = datetime.combine(
+                        timezone.localdate() - timedelta(days=days_ago), time(hour, minute)
+                    )
+                    return local.replace(tzinfo=tz).astimezone(UTC)
+
+                def demo_session(first_name, days_ago, hour, status, room=room_b, reason=""):
+                    appt = create_appointment(
+                        org=org,
+                        client=clients[first_name],
+                        practitioner=owner,
+                        mode=SessionMode.OFFLINE,
+                        start_at=past_slot(days_ago, hour),
+                        duration_min=50,
+                        room=room,
+                    )
+                    appt.logistics_note = DEMO_MARKER  # idempotency marker
+                    appt.save(update_fields=["logistics_note"])
+                    if status != AppointmentStatus.SCHEDULED:
+                        transition_status(appt, status, actor=owner, cancel_reason=reason)
+                    return appt
+
+                # Priya: a signed SOAP note with one addendum (the "signed" list)
+                priya = demo_session("Priya", 5, 11, AppointmentStatus.COMPLETED)
+                signed = create_note(
+                    user=owner,
+                    appointment=priya,
+                    template=NoteTemplate.SOAP,
+                    content='{"s": "Reports better sleep; work stress easing.", '
+                    '"o": "Calm demeanor, cooperative throughout.", '
+                    '"a": "Continued progress on anxiety management goals.", '
+                    '"p": "Begin tapering breathing exercises to as-needed use."}',
+                )
+                sign_note(user=owner, note=signed)
+                add_addendum(
+                    user=owner,
+                    note=signed,
+                    content="Correction: session ran 60 minutes, not 50.",
+                )
+
+                # Rohan: an open draft (the "drafts" list)
+                rohan = demo_session("Rohan", 3, 12, AppointmentStatus.COMPLETED)
+                create_note(
+                    user=owner,
+                    appointment=rohan,
+                    template=NoteTemplate.FREEFORM,
+                    content="Draft — session focused on recent workplace friction; "
+                    "explore coping strategies next time.",
+                )
+
+                # Aarav + Jordan: completed sessions with no note yet
+                # (the "sessions needing a note" worklist)
+                demo_session("Aarav", 10, 15, AppointmentStatus.COMPLETED)
+                demo_session("Jordan", 12, 17, AppointmentStatus.COMPLETED)
+
+                # Kabir: a no-show for calendar color variety (never mirrored)
+                demo_session(
+                    "Kabir",
+                    7,
+                    16,
+                    AppointmentStatus.NO_SHOW,
+                    room=None,
+                )
+
+                self.stdout.write(
+                    self.style.SUCCESS(
+                        "demo week: 5 past-only sessions + 2 notes (one signed with an "
+                        "addendum, one draft) + 2 unnoted completed sessions seeded "
+                        "(terminal states only — never swept to Google; purge the "
+                        "q2 queue if the worker was running)"
+                    )
+                )
+        else:
+            self.stdout.write("demo week: skipped (use --with-demo-week)")
 
         # Phase 4: session notes (synthetic) — a signed note WITH an addendum on
         # the completed session, plus an open draft. Requires the seeded week

@@ -70,6 +70,9 @@ class NoteListView(APIView):
             .prefetch_related("addenda")
             .order_by("-appointment__start_at")
         )
+        client_id = (request.query_params.get("client_id") or "").strip()
+        if client_id.isdigit():
+            queryset = queryset.filter(client_id=int(client_id))
         if not services.sees_all_notes(request.user):
             queryset = queryset.filter(author=request.user)
         return Response(NoteListSerializer(queryset, many=True).data)
@@ -94,6 +97,9 @@ class NotesNeededView(APIView):
             start_at__lt=dj_timezone.now(),
             note__isnull=True,
         ).select_related("client", "practitioner")
+        client_id = (request.query_params.get("client_id") or "").strip()
+        if client_id.isdigit():
+            queryset = queryset.filter(client_id=int(client_id))
         if not services.sees_all_notes(request.user):
             queryset = queryset.filter(practitioner=request.user)
         queryset = (

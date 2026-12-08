@@ -688,6 +688,10 @@ a.btn-ghost {
 .picker-selected-name {
   font-weight: 500;
 }
+.picker-wrap {
+  flex: 0 1 340px;
+  min-width: 260px;
+}
 
 /* Session note editor (Phase 4) */
 .note-head-status {
