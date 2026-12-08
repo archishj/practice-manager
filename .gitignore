@@ -17,6 +17,7 @@ media_private/
 .secrets/
 .env
 *.env.local
+.googlecode
 
 # Node
 node_modules/

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/client";
 import { fetchMe } from "../../api/auth";
-import { fetchBusy, getGoogleStatus } from "../../api/google";
+import { fetchBusy, getGoogleStatus, type BusyInterval } from "../../api/google";
 import {
   listAppointments,
   listResources,
@@ -139,30 +139,46 @@ export default function CalendarPage() {
             calendarRef.current?.getApi().unselect();
           }}
           editable
-          eventDrop={handleDrop}
-          eventClick={(info) => {
-            setSelected(info.event.extendedProps.appointment as AppointmentEvent);
-            info.jsEvent.preventDefault();
-          }}
           events={(fetchInfo, success, failure) => {
             // appointments + Google busy overlay (soft "personal" blocks —
             // times only, never titles; warn on overlap, never block)
             Promise.all([
               listAppointments(fetchInfo.startStr, fetchInfo.endStr),
-              fetchBusy(fetchInfo.startStr, fetchInfo.endStr).catch(() => []),
+              fetchBusy(fetchInfo.startStr, fetchInfo.endStr).catch(() => [] as BusyInterval[]),
             ])
               .then(([appointments, busy]) =>
                 success([
                   ...appointments.map(toFcEvent),
                   ...busy.map((b) => ({
+                    id: `busy-${b.start}`,
+                    groupId: "google-busy",
                     start: b.start,
                     end: b.end,
                     display: "background" as const,
                     classNames: ["ev-busy"],
+                    // prevent clicks from removing the block
+                    overlap: true,
                   })),
                 ]),
               )
               .catch(failure);
+          }}
+          eventClick={(info) => {
+            // Google busy blocks are non-interactive — swallow the click
+            if (info.event.groupId === "google-busy") {
+              info.jsEvent.preventDefault();
+              return;
+            }
+            setSelected(info.event.extendedProps.appointment as AppointmentEvent);
+            info.jsEvent.preventDefault();
+          }}
+          eventDrop={(info) => {
+            // busy blocks can't be dragged
+            if (info.event.groupId === "google-busy") {
+              info.revert();
+              return;
+            }
+            handleDrop(info);
           }}
         />
       </div>

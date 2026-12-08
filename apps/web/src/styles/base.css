@@ -595,14 +595,9 @@ a.btn-ghost {
 
 /* Google busy overlay (soft personal blocks — times only, never titles) */
 .fc-bg-event {
-  background: repeating-linear-gradient(
-    45deg,
-    rgba(95, 110, 126, 0.12),
-    rgba(95, 110, 126, 0.12) 6px,
-    rgba(95, 110, 126, 0.07) 6px,
-    rgba(95, 110, 126, 0.07) 12px
-  );
-  border-left: 3px solid rgba(95, 110, 126, 0.5);
+  background: rgba(179, 64, 42, 0.35);
+  border-left: 4px solid rgba(179, 64, 42, 0.8);
+  border-radius: 2px;
 }
 
 /* Settings banners */
