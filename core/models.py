@@ -12,6 +12,9 @@ class Organization(models.Model):
     name = models.CharField(max_length=200, unique=True)
     default_timezone = models.CharField(max_length=64, default="UTC")  # IANA zone
     currency = models.CharField(max_length=3, default="USD")
+    # Invoice numbering counter: incremented under select_for_update when a
+    # draft is ISSUED, in the same transaction — gap-free, no reuse (plan §2).
+    invoice_seq = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

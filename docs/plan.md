@@ -1,11 +1,12 @@
 # Implementation Plan: Mental Health Practice Management Application
-**Version 5 — post Phase 4 · 2026-11-27**
+**Version 6 — post Phase 5 · 2026-12-08**
 
 **Completed so far:** Phase 0 (Foundation), Phase 1 (Auth/MFA/RBAC/audit),
 Phase 2 (Clients/docs/UPI list), Phase 3 (Scheduling/rooms/mode/reopen/recurrence),
 Phase 3.5 (Google Calendar push + busy overlay), Phase 4 (Session notes:
-encrypted, signed-immutable, addenda). 108 tests, CI green.
-**Next: Phase 5 (Invoicing).**
+encrypted, signed-immutable, addenda), Phase 5 (Invoicing: drafts, gap-free
+numbering, void, packages, PDF). 127 tests, CI green.
+**Next: Phase 6 (Payments, bank-statement matching & ledger).**
 
 ---
 
@@ -461,7 +462,7 @@ richer rules.
 | 3 ✅ | Calendar, rooms, recurrence, mode toggle, reopen | The domain heart; hardest data modeling | DB-level exclusion constraints; timestamptz vs wall-clock time; background jobs (recurrence materialization); interactive UI over complex state |
 | 3.5 ✅ | Google Calendar push + busy overlay + "Open in Google Calendar" link | The practitioner sees sessions on their phone | OAuth consent flows; encrypted token storage; async workers; freebusy API; timezone-aware event mirroring |
 | 4 ✅ | Session notes | The most sensitive data | Encryption by construction (envelope keys), immutability after signing, auditing every read |
-| 5 | Invoices, packages | Read-side of money | Derived vs stored state; snapshotting (`serviceDate`); gap-free sequences via row locks |
+| 5 ✅ | Invoices, packages | Read-side of money | Derived vs stored state; snapshotting (`serviceDate`); gap-free sequences via row locks |
 | 6 | Payments, bank-statement matching, ledger | Write-side of money | Transactions that must never half-happen; append-only journals; reconciliation; parsing real-world data with a review queue |
 | 7 | Polish + launch checklist | Safe to use for real | TLS/HSTS, backups you have actually restored, the operational meaning of "done" |
 
@@ -686,36 +687,36 @@ booking link ─▶ client picks an open slot ─▶ PENDING_PAYMENT hold (24h e
 
 ## 8. Session Log & Handoff (for the next build session)
 
-*Written at the close of the Phase 4 build session (2026-11-27).*
+*Written at the close of the Phase 5 build session (2026-12-08).*
 
 ### 8.1 Current state
 
 | Item | State |
 |---|---|
-| **Phases complete** | 0, 1, 2, 3, 3.5, 4 |
-| **Tests** | 113 passing, CI green |
+| **Phases complete** | 0, 1, 2, 3, 3.5, 4, 5 |
+| **Tests** | 127 passing + 2 PDF-gate tests (skip without WeasyPrint; CI installs it) |
 | **Docker** | 4 containers: db, web, worker, nginx |
-| **Git** | main (picker + Phase 4 committed locally, not yet pushed) |
-| **Database** | 6 fake clients, 0 appointments (notes seed needs `--with-appointments`), owner with MFA |
-| **Notes** | API live: create/autosave/sign/addenda; content is envelope-encrypted (ciphertext + key ref in DB); signed rows refused by BOTH a Django guard and Postgres triggers; every content read audited (NOTE_VIEWED / NOTE_BREAK_GLASS_VIEWED); auditor role gets metadata only. **The "Session Notes" tab works**: worklist of completed-without-note sessions, drafts, signed notes — opening any row reuses the audited NoteEditor |
-| **Booking dialog** | Client is now a searchable picker (server-side `q` search, debounced, keyboard-navigable) instead of a dropdown |
-| **Next** | **Phase 5 - Invoicing** |
+| **Git** | main (Phase 4 picker + notes tab, overlay fixes, Phase 5 committed locally, not yet pushed) |
+| **Database** | Demo data: 7 clients, 7 appointments (5 billable demo + 2 canceled), 3 notes, 2 invoices (issued #0001 Priya ₹1,500 + draft Rohan ₹1,200); Aarav/Jordan/Kabir sessions still unbilled for practicing the flow |
+| **Billing** | The **Billing tab works**: unbilled picker → draft → issue (#0001, gap-free via locked org counter) → void (reason, audited); custom items + package lines; PDF renders with ₹ Indian grouping; canceled-session warning on invoices; practitioners/front desk get 403 by policy |
+| **Next** | **Phase 6 - Payments, bank-statement matching & ledger** |
 
 ### 8.2 How to start the next session
 
-Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health practice management app - read docs/plan.md and continue with Phase 5 (Invoicing)."* That gives the new session the full plan without carrying this conversation's context.
+Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health practice management app - read docs/plan.md and continue with Phase 6 (Payments, bank-statement matching & ledger)."*
 
-### 8.3 Key decisions from the Phase 4 session
+### 8.3 Key decisions from the Phase 5 session
 
 | Decision | Rationale |
 |---|---|
-| One data key per note, reused across edits + addenda | Matches the KeyProvider seam's intended use (same pattern as Google tokens); a raw dump still reveals nothing |
-| SOAP content stored as one opaque JSON blob | The backend never parses clinical text — `template` only tells the UI how to render; content stays opaque end-to-end |
-| Auditor gains a `notes.meta` action | Implements the plan §3 matrix row ("meta only"): auditors can confirm NOTE_* audit rows against real note metadata, never content |
-| Signed-note immutability in two layers | Django `save()`/`delete()` guards stop app code; Postgres triggers (migration 0002) stop raw SQL for ANY client — same pattern as the audit log |
-| Test keystore isolation (`config/settings/test.py`) | Note tests mint data keys; they must never pollute the real `.secrets/` keystore backing dev data |
-| `seed_demo --with-notes` | Off by default like `--with-appointments` (which it requires); signs Sneha's completed-session note with an addendum, leaves Priya's as a draft |
-| Booking dialog client picker | Server-side `q` search (existing clients endpoint), debounced like the Clients page; replaces the native dropdown — no new frontend dependency |
+| Billed-session uniqueness via `active` flag + partial unique index | An appointment sits on at most one ACTIVE invoice line; voiding deactivates rows (record kept, session freed for re-billing) — same pattern as room bookings |
+| Invoice number minted only at ISSUED, from `Organization.invoice_seq` under `select_for_update` | Gap-free and never reused by construction; voided drafts never consumed a number (the §4 gate) |
+| PDF rendered synchronously, not via q2 job | A one-page invoice is sub-second at solo scale; a direct stream beats job+poll for the same bytes. The q2 route stays additive if statement PDFs ever get heavy. Documented deviation from the plan's letter |
+| CI installs WeasyPrint + pango/cairo libs | The "PDF renders" gate runs in CI; the test `importorskip`s locally (Windows host has no GTK) and was verified live in the container (14 KB `%PDF-`) |
+| `derive_status()` stub, unit-tested | PARTIAL/PAID is a pure function over (allocated, refunded) pairs — Phase 6 feeds real Allocation/Refund rows into the same function, no caller changes |
+| No-shows billable, canceled sessions not | plan §7.1: "bill or not: your call"; the canceled-with-invoice case surfaces the keep/void/credit warning instead (credit lands with Phase 6's CREDIT ledger entry) |
+| One currency per invoice, default from the client | A USD invoice never silently reuses the client's INR default rate — explicit price required; no FX in-app (plan §0) |
+| Void frees sessions but keeps rows | "Nothing cascades silently" (plan §2): void is a status change + line deactivation, audited, never a delete |
 
 ### 8.4 Debugging log (so it's never repeated)
 
@@ -737,9 +738,9 @@ Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health
 
 ### 8.5 What to do before the next session
 
-1. **Push the Phase 4 commits** - `git push` when ready (work is committed locally on main)
-2. **Try the note editor** - either from the calendar (session → "Session note") or the **Session Notes tab** (worklist → "Write note"): create a draft (watch it autosave), sign it, then add an addendum. Two browser tabs editing one draft demonstrates the 409 + reload flow
-3. **Optionally seed fake notes** - `manage.py seed_demo --with-appointments --with-notes` (dev DB only; if Google Calendar is connected, the fake sessions will mirror to it — the reason both flags stay off by default)
+1. **Push the commits** - `git push` when ready (Phase 4 + Phase 5 work is committed locally on main)
+2. **Walk the billing flow** - Billing tab → "New invoice" → pick a client (Aarav / Jordan / Kabir sessions are unbilled and waiting) → tick sessions, maybe add a custom item or a package → create draft → issue it → download the PDF. Void something to see the reason flow
+3. **Try the canceled-session warning** - void nothing yet; if you cancel a session that's on an invoice (reopen first if it's completed), the invoice shows the ⚠ banner
 4. **Demo data with Google connected (safe):** the `--with-demo-week` flag seeds past-only sessions + notes that the nightly sweep structurally ignores (it only re-pushes ACTIVE appointments). The creation pushes still enqueue, so: `docker compose stop worker` → `docker compose exec web python manage.py seed_demo --with-demo-week` → purge the queue (`docker compose exec web python manage.py shell -c "from django_q.models import OrmQ; OrmQ.objects.all().delete()"`) → `docker compose start worker`. Idempotent via the `demo-seed` logistics marker; safe alongside real data
 5. **Complete the Google Calendar connection** if not yet done - Settings -> Connect -> Google consent -> Allow
 6. **Change the dev password** - still practice-dev-1; change via Django admin (/admin)

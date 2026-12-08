@@ -770,3 +770,72 @@ a.btn-ghost {
   color: var(--color-text);
   resize: vertical;
 }
+
+/* Billing (Phase 5) */
+.pill-status-draft {
+  background: #fdf3e3;
+  color: var(--color-warning);
+}
+.pill-status-issued {
+  background: #dceaf2;
+  color: #1d5b78;
+}
+.pill-status-partial {
+  background: var(--color-primary-soft);
+  color: var(--color-primary);
+}
+.pill-status-paid {
+  background: #e7f3ec;
+  color: var(--color-success);
+}
+.pill-status-void {
+  background: #eceff2;
+  color: var(--color-text-muted);
+}
+.invoice-modal {
+  width: min(40rem, 100%);
+}
+.line-editor {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+.line-edit-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+.line-edit-row:last-child {
+  border-bottom: none;
+}
+.line-edit-row .price-input,
+.line-edit-grid input {
+  width: 8rem;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 0.95rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.line-edit-grid {
+  display: grid;
+  grid-template-columns: 1fr 5rem 8rem 2rem;
+  gap: var(--space-2);
+  align-items: center;
+  margin-bottom: var(--space-2);
+  border-bottom: none;
+}
+.invoice-total-row {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+  font-size: 1.1rem;
+}

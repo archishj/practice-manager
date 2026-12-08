@@ -14,6 +14,23 @@ export function formatMinor(
   return `${symbol}${value}`;
 }
 
+/**
+ * Parse a user-typed amount ("1500", "1500.5", "1500.50") into integer
+ * minor units — string math, never floats (0.29 * 100 !== 29 in binary).
+ * Returns null for anything that isn't a plain non-negative amount.
+ */
+export function parseAmountToMinor(input: string): number | null {
+  const s = input.trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(s)) return null;
+  const [whole, frac = ""] = s.split(".");
+  return Number(whole) * 100 + (frac ? Number((frac + "00").slice(0, 2)) : 0);
+}
+
+/** Minor units back to a plain input value (display only; two decimals). */
+export function minorToAmountInput(minor: number): string {
+  return (minor / 100).toFixed(2);
+}
+
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;

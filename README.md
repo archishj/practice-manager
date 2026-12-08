@@ -6,7 +6,7 @@ session notes, invoicing, payment tracking, and resource management.
 The full build plan lives in [`docs/plan.md`](docs/plan.md) (phases 0–7,
 domain model, HIPAA posture, verification gates).
 
-**Status: Phase 4 (Session Notes) complete.** Invoicing in Phase 5.
+**Status: Phase 5 (Invoicing) complete.** Payments, bank-statement matching & ledger in Phase 6.
 
 ## Dev vs Live databases
 

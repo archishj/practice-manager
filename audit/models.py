@@ -51,8 +51,13 @@ class Action(models.TextChoices):
     NOTE_BREAK_GLASS_VIEWED = "NOTE_BREAK_GLASS_VIEWED", "Session note viewed (break-glass)"
     NOTE_EDITED = "NOTE_EDITED", "Session note created or edited"
     NOTE_SIGNED = "NOTE_SIGNED", "Session note signed"
+    # Phase 5 — invoicing (numbering and money changes are audited)
+    INVOICE_CREATED = "INVOICE_CREATED", "Invoice created"
+    INVOICE_UPDATED = "INVOICE_UPDATED", "Invoice draft edited"
+    INVOICE_ISSUED = "INVOICE_ISSUED", "Invoice issued (number assigned)"
+    INVOICE_VOIDED = "INVOICE_VOIDED", "Invoice voided"
     # Later phases (added as they become real):
-    # ROLE_CHANGED, INVOICE_VOIDED, STATEMENT_IMPORTED, ...
+    # ROLE_CHANGED, STATEMENT_IMPORTED, ...
 
 
 class AuditLog(models.Model):

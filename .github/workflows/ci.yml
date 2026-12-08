@@ -33,6 +33,13 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: pip install -r requirements/dev.txt
+      - name: PDF rendering deps (WeasyPrint gate)
+        # Same system libs the Docker image installs; lets the invoice-PDF
+        # tests run in CI (they skip where weasyprint is absent).
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libpango-1.0-0 libpangocairo-1.0-0 libcairo2 libgdk-pixbuf-2.0-0
+          pip install "weasyprint>=63"
       - name: Lint (ruff)
         run: ruff check .
       - name: Security audit (pip-audit)

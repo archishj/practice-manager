@@ -13,6 +13,7 @@ urlpatterns = [
     path("api/", include("resources.urls")),
     path("api/", include("scheduling.urls")),
     path("api/", include("notes.urls")),
+    path("api/", include("billing.urls")),
     path("api/", include("google_sync.urls")),
     # Everything else serves the built SPA (or a build-hint page).
     # /api/ and /static/ are deliberately excluded so unknown API routes 404
