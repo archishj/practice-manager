@@ -141,6 +141,29 @@ class ClientWriteSerializer(serializers.ModelSerializer):
             "first_name": {"required": True},
         }
 
+    def validate_upi_ids(self, rows):
+        """One VPA belongs to one client: a value already registered to
+        ANOTHER client in this practice is refused — two claims on the same
+        id would make statement auto-matching ambiguous."""
+        org = self.context.get("org")
+        if org is None:
+            return rows
+        seen: set[str] = set()
+        for row in rows:
+            value = str(row.get("value", "")).strip().lower()
+            if not value or value in seen:
+                continue
+            seen.add(value)
+            clash = ClientUpiId.objects.filter(client__org=org, value__iexact=row["value"])
+            if self.instance is not None:
+                clash = clash.exclude(client=self.instance)
+            if clash.exists():
+                raise serializers.ValidationError(
+                    f"The UPI id {row['value']} is already registered to another "
+                    "client — one id belongs to one client."
+                )
+        return rows
+
     def _apply_rate(self, validated_data):
         if "default_rate" in validated_data:
             rate = validated_data.pop("default_rate")

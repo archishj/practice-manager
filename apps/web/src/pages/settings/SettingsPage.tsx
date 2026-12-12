@@ -1,6 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ApiError } from "../../api/client";
+import {
+  fetchImportSettings,
+  saveImportSettings,
+  type ImportSettings,
+} from "../../api/billing";
 import {
   connectGoogle,
   disconnectGoogle,
@@ -33,6 +39,32 @@ export default function SettingsPage() {
   const statusQuery = useQuery({
     queryKey: ["google-status"],
     queryFn: () => getGoogleStatus(),
+  });
+
+  const bandQuery = useQuery({
+    queryKey: ["import-settings"],
+    queryFn: fetchImportSettings,
+  });
+  const [minAmount, setMinAmount] = useState("");
+  const [maxAmount, setMaxAmount] = useState("");
+  const [bandMessage, setBandMessage] = useState<string | null>(null);
+  useEffect(() => {
+    if (bandQuery.data) {
+      setMinAmount(bandQuery.data.min_amount ?? "");
+      setMaxAmount(bandQuery.data.max_amount ?? "");
+    }
+  }, [bandQuery.data]);
+
+  const saveBand = useMutation({
+    mutationFn: (payload: Partial<ImportSettings>) => saveImportSettings(payload),
+    onSuccess: (fresh) => {
+      setBandMessage("Amount band saved — the next import applies it.");
+      setMinAmount(fresh.min_amount ?? "");
+      setMaxAmount(fresh.max_amount ?? "");
+      void queryClient.invalidateQueries({ queryKey: ["import-settings"] });
+    },
+    onError: (err) =>
+      setBandMessage(err instanceof ApiError ? err.message : "Could not save the band."),
   });
 
   const connect = useMutation({
@@ -129,6 +161,56 @@ export default function SettingsPage() {
             </div>
           </>
         )}
+      </div>
+
+      <div className="card">
+        <h2>Statement import</h2>
+        <p className="muted small">
+          Optional amount band for bank-statement scans: credits outside the
+          band are still imported (the record matches your bank statement) but
+          land as ignored, so the review queue stays focused on
+          practice-plausible amounts.
+        </p>
+        {bandMessage && <p className="banner-ok">{bandMessage}</p>}
+        {saveBand.isError && !bandMessage && (
+          <p className="banner-error">
+            {saveBand.error instanceof ApiError ? saveBand.error.message : "Could not save."}
+          </p>
+        )}
+        <div className="form-grid">
+          <label className="field">
+            <span>Minimum amount (blank = no floor)</span>
+            <input
+              value={minAmount}
+              inputMode="decimal"
+              placeholder="e.g. 500.00"
+              onChange={(e) => setMinAmount(e.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Maximum amount (blank = no ceiling)</span>
+            <input
+              value={maxAmount}
+              inputMode="decimal"
+              placeholder="e.g. 5000.00"
+              onChange={(e) => setMaxAmount(e.target.value)}
+            />
+          </label>
+        </div>
+        <div className="btn-row">
+          <button
+            className="btn-soft"
+            onClick={() =>
+              saveBand.mutate({
+                min_amount: minAmount.trim() || null,
+                max_amount: maxAmount.trim() || null,
+              })
+            }
+            disabled={saveBand.isPending}
+          >
+            {saveBand.isPending ? "Saving…" : "Save amount band"}
+          </button>
+        </div>
       </div>
 
       <div className="card">

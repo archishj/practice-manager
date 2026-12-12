@@ -15,6 +15,12 @@ class Organization(models.Model):
     # Invoice numbering counter: incremented under select_for_update when a
     # draft is ISSUED, in the same transaction — gap-free, no reuse (plan §2).
     invoice_seq = models.PositiveIntegerField(default=0)
+    # Statement-import amount band (nullable): when either bound is set,
+    # imported credits outside the band land as IGNORED — imported for the
+    # record, kept out of the review queue. Minor units of the statement's
+    # declared currency.
+    import_min_minor = models.PositiveIntegerField(null=True, blank=True)
+    import_max_minor = models.PositiveIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

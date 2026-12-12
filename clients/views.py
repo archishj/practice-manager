@@ -80,7 +80,9 @@ class ClientListCreateView(APIView):
         return Response(serializer(queryset, many=True).data)
 
     def post(self, request):
-        serializer = ClientWriteSerializer(data=request.data)
+        serializer = ClientWriteSerializer(
+            data=request.data, context={"org": get_org(request.user)}
+        )
         serializer.is_valid(raise_exception=True)
         client = serializer.save(org=get_org(request.user))
         audit(
@@ -117,7 +119,9 @@ class ClientDetailView(APIView):
 
     def patch(self, request, pk):
         client = _client(request, pk=pk)
-        serializer = ClientWriteSerializer(client, data=request.data, partial=True)
+        serializer = ClientWriteSerializer(
+            client, data=request.data, partial=True, context={"org": get_org(request.user)}
+        )
         serializer.is_valid(raise_exception=True)
         client = serializer.save()
         audit(

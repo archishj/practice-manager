@@ -88,6 +88,14 @@ def record_payment(
 ) -> Payment:
     """One payment, one PAYMENT ledger row, one audit row — one transaction.
     No allocation → the remainder is client credit (plan §4)."""
+    if reference_no and Payment.objects.filter(org=org, reference_no=reference_no).exists():
+        # a non-empty reference is a bank transaction id — recording the same
+        # one twice double-counts money in (typically a manual entry followed
+        # by the statement arriving later)
+        raise BillingConflict(
+            "A payment with this reference already exists — verify this isn't "
+            "the same bank transaction recorded twice."
+        )
     payment = Payment.objects.create(
         org=org,
         client=client,
@@ -244,36 +252,56 @@ def relink_statement_entry(
     old_payment = entry.payment
     if old_payment is None:
         raise BillingConflict("This entry is not linked yet — use link instead.")
+    if old_payment.allocations.exists():
+        # deleting the payment row would cascade its allocations and silently
+        # re-open invoice balances — the owner refunds/undoes those first
+        raise BillingConflict(
+            "This payment still has allocations against invoices — refund them "
+            "before re-linking it to another client."
+        )
 
-    new_payment = record_payment(
-        user=user,
-        org=old_payment.org,
-        client=client,
-        amount_minor=old_payment.amount_minor,
-        currency=old_payment.currency,
-        method=old_payment.method,
-        received_at=old_payment.received_at,
-        reference_no=old_payment.reference_no,
-        request=request,
-    )
+    # capture before the delete below (the row must be gone before creating
+    # the replacement, or the duplicate-reference guard fires on its own ref)
+    old_attrs = {
+        "org": old_payment.org,
+        "client": old_payment.client,
+        "amount_minor": old_payment.amount_minor,
+        "currency": old_payment.currency,
+        "method": old_payment.method,
+        "received_at": old_payment.received_at,
+        "reference_no": old_payment.reference_no,
+    }
+
     # reverse the old client's PAYMENT row, append-only style
     _ledger(
         user=user,
-        org=old_payment.org,
-        client=old_payment.client,
-        entry_date=dj_timezone.localtime(old_payment.received_at).date(),
+        org=old_attrs["org"],
+        client=old_attrs["client"],
+        entry_date=dj_timezone.localtime(old_attrs["received_at"]).date(),
         type_=LedgerType.ADJUSTMENT,
-        amount_minor=old_payment.amount_minor,  # undo the negative PAYMENT
-        currency=old_payment.currency,
+        amount_minor=old_attrs["amount_minor"],  # undo the negative PAYMENT
+        currency=old_attrs["currency"],
         memo=f"Re-link correction from entry {entry.pk}",
     )
-    old_payment.delete()  # replaced by new_payment; ledger rows remain as history
+    old_payment.delete()  # replaced below; ledger rows remain as history
+
+    new_payment = record_payment(
+        user=user,
+        org=old_attrs["org"],
+        client=client,
+        amount_minor=old_attrs["amount_minor"],
+        currency=old_attrs["currency"],
+        method=old_attrs["method"],
+        received_at=old_attrs["received_at"],
+        reference_no=old_attrs["reference_no"],
+        request=request,
+    )
     StatementEntry.objects.filter(pk=entry.pk).update(payment=new_payment)
     _audit(
         Action.STATEMENT_RELINKED,
         request=request,
         actor=user,
-        org=old_payment.org,
+        org=old_attrs["org"],
         entity_type="statement_entry",
         entity_id=entry.pk,
     )

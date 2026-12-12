@@ -4,6 +4,7 @@ import { ApiError } from "../../api/client";
 import type { Client } from "../../api/clients";
 import {
   allocatePayment,
+  fetchImportSettings,
   ignoreEntry,
   linkEntry,
   listInvoices,
@@ -11,10 +12,12 @@ import {
   listReviewEntries,
   recordPayment,
   refundPayment,
+  rescanEntries,
   uploadStatement,
   type ImportSummary,
   type Invoice,
   type PaymentRecord,
+  type RescanSummary,
   type StatementEntry,
 } from "../../api/billing";
 import ClientSearchSelect from "../../components/ClientSearchSelect";
@@ -43,6 +46,11 @@ export default function PaymentsPanel() {
     queryKey: ["payments", filterId],
     queryFn: () => listPayments(filterId),
   });
+  const bandQuery = useQuery({
+    queryKey: ["import-settings"],
+    queryFn: fetchImportSettings,
+  });
+  const [rescanResult, setRescanResult] = useState<RescanSummary | null>(null);
 
   function refreshAll() {
     void queryClient.invalidateQueries({ queryKey: ["review-entries"] });
@@ -79,6 +87,16 @@ export default function PaymentsPanel() {
     onError: (err) => setError(friendly(err)),
   });
 
+  const rescan = useMutation({
+    mutationFn: () => rescanEntries(),
+    onSuccess: (summary) => {
+      setRescanResult(summary);
+      setError(null);
+      refreshAll();
+    },
+    onError: (err) => setError(friendly(err)),
+  });
+
   const entries = reviewQuery.data ?? [];
   const payments = paymentsQuery.data ?? [];
   const reviewCount = entries.length;
@@ -94,8 +112,37 @@ export default function PaymentsPanel() {
           {importSummary.already_imported
             ? "This exact file was already imported — nothing duplicated."
             : `Imported ${importSummary.imported} entries · ${importSummary.auto_matched} auto-matched · ` +
-              `${importSummary.suggested} suggested · ${importSummary.unmatched} to review · ` +
-              `${importSummary.duplicates} duplicates skipped · ${importSummary.skipped_debit} debits ignored`}
+              `${importSummary.suggested} suggested · ${importSummary.unmatched} to review` +
+              (importSummary.outside_band > 0
+                ? ` · ${importSummary.outside_band} outside the amount band (imported as ignored)`
+                : "") +
+              (importSummary.reference_conflicts > 0
+                ? ` · ${importSummary.reference_conflicts} match a recorded payment's reference (left for review)`
+                : "") +
+              ` · ${importSummary.duplicates} duplicates skipped · ${importSummary.skipped_debit} debits ignored`}
+          <span className="muted small"> (click to dismiss)</span>
+        </p>
+      )}
+
+      {rescanResult && (
+        <p className="banner-ok" onClick={() => setRescanResult(null)}>
+          {rescanResult.checked === 0
+            ? "Rescan: no open entries to check."
+            : rescanResult.auto_linked === 0
+              ? `Rescan: checked ${rescanResult.checked} open entries — no new UPI-id matches.` +
+                (rescanResult.reference_conflicts > 0
+                  ? ` ${rescanResult.reference_conflicts} reference ${
+                      rescanResult.reference_conflicts === 1 ? "conflict was" : "conflicts were"
+                    } skipped (reference already on a recorded payment).`
+                  : "")
+              : `Rescan: auto-linked ${rescanResult.auto_linked} of ${rescanResult.checked} open entries (` +
+                rescanResult.linked_to
+                  .map((row) => `${row.client} × ${row.count}`)
+                  .join(", ") +
+                ")" +
+                (rescanResult.reference_conflicts > 0
+                  ? ` · ${rescanResult.reference_conflicts} reference conflicts skipped`
+                  : "")}
           <span className="muted small"> (click to dismiss)</span>
         </p>
       )}
@@ -119,6 +166,20 @@ export default function PaymentsPanel() {
         >
           {upload.isPending ? "Importing…" : "⬆ Import bank statement"}
         </button>
+        <button
+          className="btn-soft"
+          onClick={() => rescan.mutate()}
+          disabled={rescan.isPending}
+          title="Re-check open entries against every client's currently registered UPI ids"
+        >
+          {rescan.isPending ? "Rescanning…" : "↻ Rescan for new UPI ids"}
+        </button>
+        {bandQuery.data && (bandQuery.data.min_amount || bandQuery.data.max_amount) && (
+          <span className="badge badge-muted">
+            Amount band: {bandQuery.data.min_amount ?? "any"} – {bandQuery.data.max_amount ?? "any"}{" "}
+            (out-of-band imports land as ignored · set in Settings)
+          </span>
+        )}
         {reviewCount > 0 && (
           <span className="badge badge-info">
             {reviewCount} {reviewCount === 1 ? "entry" : "entries"} awaiting review

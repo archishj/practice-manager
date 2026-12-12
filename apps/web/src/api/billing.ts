@@ -138,7 +138,22 @@ export interface ImportSummary {
   auto_matched: number;
   suggested: number;
   unmatched: number;
+  outside_band: number;
+  reference_conflicts: number;
   skipped_debit: number;
+}
+
+export interface RescanSummary {
+  checked: number;
+  auto_linked: number;
+  linked_to: { client: string; count: number }[];
+  still_open: number;
+  reference_conflicts: number;
+}
+
+export interface ImportSettings {
+  min_amount: string | null;
+  max_amount: string | null;
 }
 
 export interface AllocationInfo {
@@ -283,6 +298,15 @@ export const fetchLedger = (clientId: number) =>
 
 export const fetchReconciliation = () =>
   api.get<ReconciliationInfo>("/api/billing/reconciliation/");
+
+export const rescanEntries = () =>
+  api.post<RescanSummary>("/api/billing/statements/rescan/", {});
+
+export const fetchImportSettings = () =>
+  api.get<ImportSettings>("/api/billing/import-settings/");
+
+export const saveImportSettings = (payload: Partial<ImportSettings>) =>
+  api.post<ImportSettings>("/api/billing/import-settings/", payload);
 
 export const fetchAnalytics = (params: { months?: number; group_by?: "week" | "month" } = {}) =>
   api.get<AnalyticsInfo>(

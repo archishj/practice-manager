@@ -25,6 +25,7 @@ from rest_framework.views import APIView
 from accounts.policy import MethodActionPermission, get_org
 from clients.models import Client
 from core.models import Currency
+from core.money import from_cents, to_cents
 from scheduling.models import AppointmentStatus
 
 from . import payments as payment_services
@@ -55,7 +56,7 @@ from .serializers import (
     UpdateInvoiceSerializer,
     VoidInvoiceSerializer,
 )
-from .statements import import_statement
+from .statements import import_statement, rescan_open_entries
 
 
 def _invoices(request):
@@ -600,3 +601,78 @@ class AnalyticsView(APIView):
                 "review_queue": review,
             }
         )
+
+
+class RescanView(APIView):
+    """POST — the rescan button: re-run the exact-VPA matcher over open
+    entries against every client's CURRENTLY registered UPI ids, so ids added
+    after an import still pick their entries up. User-triggered, results
+    reported; ignored entries stay ignored."""
+
+    required_actions = {"POST": ("billing.manage",)}
+    permission_classes = [MethodActionPermission]
+
+    def post(self, request):
+        summary = rescan_open_entries(
+            user=request.user, org=get_org(request.user), request=request
+        )
+        return Response(summary)
+
+
+class ImportSettingsView(APIView):
+    """GET/POST — the statement-import amount band. Out-of-band credits are
+    still imported, but land as ignored so the review queue stays clean."""
+
+    required_actions = {"GET": ("billing.view",), "POST": ("billing.manage",)}
+    permission_classes = [MethodActionPermission]
+
+    def _payload(self, org) -> dict:
+        from decimal import Decimal
+
+        def render(value: int | None) -> str | None:
+            if value is None:
+                return None
+            return str(from_cents(value).quantize(Decimal("0.01")))
+
+        return {
+            "min_amount": render(org.import_min_minor),
+            "max_amount": render(org.import_max_minor),
+        }
+
+    def get(self, request):
+        return Response(self._payload(get_org(request.user)))
+
+    def post(self, request):
+        org = get_org(request.user)
+        values: dict[str, int | None] = {}
+        for key in ("min_amount", "max_amount"):
+            if key not in request.data:
+                continue
+            raw = request.data.get(key)
+            if raw in (None, ""):
+                values[key] = None
+                continue
+            try:
+                values[key] = to_cents(str(raw))
+            except ValueError:
+                return Response(
+                    {key: ["Enter a plain amount like 500.00, or empty to clear."]},
+                    status=400,
+                )
+            if values[key] is not None and values[key] <= 0:
+                return Response({key: ["The bound must be above zero."]}, status=400)
+
+        if "min_amount" in values:
+            org.import_min_minor = values["min_amount"]
+        if "max_amount" in values:
+            org.import_max_minor = values["max_amount"]
+        if (
+            org.import_min_minor is not None
+            and org.import_max_minor is not None
+            and org.import_min_minor > org.import_max_minor
+        ):
+            return Response(
+                {"max_amount": ["The upper bound can't be below the lower bound."]}, status=400
+            )
+        org.save(update_fields=["import_min_minor", "import_max_minor"])
+        return Response(self._payload(org))

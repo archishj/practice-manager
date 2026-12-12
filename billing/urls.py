@@ -52,6 +52,11 @@ urlpatterns = [
         name="statement-entries",
     ),
     path(
+        "billing/statements/rescan/",
+        views.RescanView.as_view(),
+        name="statement-rescan",
+    ),
+    path(
         "billing/statements/entries/<int:pk>/link/",
         views.EntryLinkView.as_view(),
         name="statement-entry-link",
@@ -90,5 +95,10 @@ urlpatterns = [
         "billing/analytics/",
         views.AnalyticsView.as_view(),
         name="billing-analytics",
+    ),
+    path(
+        "billing/import-settings/",
+        views.ImportSettingsView.as_view(),
+        name="billing-import-settings",
     ),
 ]
