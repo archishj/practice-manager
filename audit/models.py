@@ -56,8 +56,16 @@ class Action(models.TextChoices):
     INVOICE_UPDATED = "INVOICE_UPDATED", "Invoice draft edited"
     INVOICE_ISSUED = "INVOICE_ISSUED", "Invoice issued (number assigned)"
     INVOICE_VOIDED = "INVOICE_VOIDED", "Invoice voided"
+    # Phase 6 — payments, statements, ledger
+    STATEMENT_IMPORTED = "STATEMENT_IMPORTED", "Bank statement imported"
+    STATEMENT_RELINKED = "STATEMENT_RELINKED", "Statement entry re-linked to a client"
+    PAYMENT_RECORDED = "PAYMENT_RECORDED", "Payment recorded"
+    PAYMENT_LINKED = "PAYMENT_LINKED", "Statement entry linked to a client"
+    PAYMENT_IGNORED = "PAYMENT_IGNORED", "Statement entry marked ignore"
+    PAYMENT_ALLOCATED = "PAYMENT_ALLOCATED", "Payment allocated to invoices"
+    PAYMENT_REFUNDED = "PAYMENT_REFUNDED", "Payment refunded"
     # Later phases (added as they become real):
-    # ROLE_CHANGED, STATEMENT_IMPORTED, ...
+    # ROLE_CHANGED, ...
 
 
 class AuditLog(models.Model):

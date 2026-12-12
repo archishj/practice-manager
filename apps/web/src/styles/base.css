@@ -839,3 +839,49 @@ a.btn-ghost {
   margin-top: var(--space-3);
   font-size: 1.1rem;
 }
+.billing-tabs {
+  margin-bottom: var(--space-4);
+}
+.review-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.review-row:last-child {
+  border-bottom: none;
+}
+.review-row-main {
+  min-width: 0;
+}
+.review-narration {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 34rem;
+}
+.review-row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+.bar-chart {
+  width: 100%;
+  height: auto;
+}
+.bar-chart-bar {
+  fill: var(--color-primary);
+}
+.bar-chart-axis {
+  stroke: var(--color-border);
+}
+.bar-chart-label {
+  font-size: 9px;
+  fill: var(--color-text-muted);
+}
+.analytics-ideas li {
+  margin-bottom: var(--space-1);
+}

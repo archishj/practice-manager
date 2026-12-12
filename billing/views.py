@@ -9,28 +9,53 @@ service layer; every one is audited in the same transaction.
 
 from __future__ import annotations
 
-from django.db.models import Exists, OuterRef
+from datetime import timedelta
+
+from django.db.models import Count, Exists, OuterRef, Sum
+from django.db.models.functions import TruncMonth, TruncWeek
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
+from django.utils import timezone as dj_timezone
+from django.utils.dateparse import parse_datetime
 from rest_framework import status
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.policy import MethodActionPermission, get_org
+from clients.models import Client
+from core.models import Currency
 from scheduling.models import AppointmentStatus
 
+from . import payments as payment_services
 from . import services
-from .models import Invoice, InvoiceLineItem, PackagePurchase
+from .models import (
+    BankStatement,
+    Invoice,
+    InvoiceLineItem,
+    InvoiceStatus,
+    LedgerEntry,
+    MatchStatus,
+    PackagePurchase,
+    Payment,
+    PaymentMethod,
+    StatementEntry,
+)
 from .pdf import render_invoice_pdf
 from .serializers import (
+    BankStatementSerializer,
     CreateInvoiceSerializer,
     InvoiceDetailSerializer,
     InvoiceListSerializer,
+    LedgerEntrySerializer,
     PackageSerializer,
+    PaymentSerializer,
+    StatementEntrySerializer,
     UnbilledSessionSerializer,
     UpdateInvoiceSerializer,
     VoidInvoiceSerializer,
 )
+from .statements import import_statement
 
 
 def _invoices(request):
@@ -181,3 +206,397 @@ class InvoicePdfView(APIView):
         label = invoice.number or "draft"
         response["Content-Disposition"] = f'attachment; filename="invoice-{label}.pdf"'
         return response
+
+
+# --------------------------------------------------------------------------- #
+# Phase 6 — statements, review queue, payments, ledger, analytics
+# --------------------------------------------------------------------------- #
+
+
+class StatementListCreateView(APIView):
+    """Upload a bank statement (.xls/.xlsx). The parser is layout-general:
+    metadata above the table is preserved, columns are found by keyword."""
+
+    parser_classes = [MultiPartParser, FormParser]
+    required_actions = {"GET": ("billing.view",), "POST": ("billing.manage",)}
+    permission_classes = [MethodActionPermission]
+
+    def get(self, request):
+        queryset = BankStatement.objects.filter(org=get_org(request.user)).select_related(
+            "uploaded_by"
+        )
+        return Response(BankStatementSerializer(queryset, many=True).data)
+
+    def post(self, request):
+        uploaded = request.FILES.get("file")
+        if uploaded is None:
+            return Response({"file": ["Choose a statement file (.xls/.xlsx)."]}, status=400)
+        currency = (request.data.get("currency") or "INR").upper()
+        if currency not in Currency.values:
+            return Response({"currency": ["Unsupported currency."]}, status=400)
+        statement, summary = import_statement(
+            user=request.user,
+            org=get_org(request.user),
+            uploaded_file=uploaded,
+            currency=currency,
+            request=request,
+        )
+        return Response(
+            {
+                "statement": BankStatementSerializer(statement).data,
+                "summary": summary,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class StatementEntriesView(APIView):
+    """The review queue: entries filtered by match status (default: the
+    open UNMATCHED + SUGGESTED items needing a decision)."""
+
+    required_actions = {"GET": ("billing.view",)}
+    permission_classes = [MethodActionPermission]
+
+    def get(self, request):
+        org = get_org(request.user)
+        queryset = StatementEntry.objects.filter(statement__org=org).select_related(
+            "suggested_client", "payment__client"
+        )
+        status_param = (request.query_params.get("status") or "").strip().upper()
+        if status_param:
+            queryset = queryset.filter(match_status=status_param)
+        else:
+            queryset = queryset.filter(
+                match_status__in=[MatchStatus.UNMATCHED, MatchStatus.SUGGESTED]
+            )
+        statement_id = (request.query_params.get("statement_id") or "").strip()
+        if statement_id.isdigit():
+            queryset = queryset.filter(statement_id=int(statement_id))
+        return Response(StatementEntrySerializer(queryset, many=True).data)
+
+
+class EntryLinkView(APIView):
+    """POST {client_id} — confirm a suggestion / link an unmatched entry /
+    re-link an already-matched one (ledger corrections, audited)."""
+
+    required_actions = {"POST": ("billing.manage",)}
+    permission_classes = [MethodActionPermission]
+
+    def post(self, request, pk):
+        org = get_org(request.user)
+        entry = get_object_or_404(StatementEntry, pk=pk, statement__org=org)
+        client = get_object_or_404(Client, pk=request.data.get("client_id"), org=org)
+
+        if entry.payment is not None:
+            payment = payment_services.relink_statement_entry(
+                user=request.user, entry=entry, client=client, request=request
+            )
+            return Response(PaymentSerializer(payment).data)
+
+        if entry.amount_minor <= 0:
+            return Response({"detail": "Nothing to record on this entry."}, status=400)
+        from datetime import datetime
+        from datetime import time as dt_time
+
+        received_at = dj_timezone.make_aware(
+            datetime.combine(entry.date, dt_time(12, 0))
+        )
+        payment = payment_services.record_payment(
+            user=request.user,
+            org=org,
+            client=client,
+            amount_minor=entry.amount_minor,
+            currency=entry.currency,
+            method="UPI",
+            received_at=received_at,
+            reference_no=entry.upi_reference_no,
+            statement_entry=entry,
+            request=request,
+        )
+        # the user's decision is the event here, not just "payment recorded"
+        from audit.models import Action
+        from audit.services import audit as audit_write
+
+        audit_write(
+            Action.PAYMENT_LINKED,
+            request=request,
+            actor=request.user,
+            org=org,
+            entity_type="statement_entry",
+            entity_id=entry.pk,
+        )
+        return Response(PaymentSerializer(payment).data, status=status.HTTP_201_CREATED)
+
+
+class EntryIgnoreView(APIView):
+    required_actions = {"POST": ("billing.manage",)}
+    permission_classes = [MethodActionPermission]
+
+    def post(self, request, pk):
+        org = get_org(request.user)
+        entry = get_object_or_404(StatementEntry, pk=pk, statement__org=org)
+        if entry.payment is not None:
+            return Response(
+                {"detail": "This entry already has a payment — re-link instead."},
+                status=400,
+            )
+        StatementEntry.objects.filter(pk=entry.pk).update(match_status=MatchStatus.IGNORED)
+        from audit.models import Action
+        from audit.services import audit as audit_write
+
+        audit_write(
+            Action.PAYMENT_IGNORED,
+            request=request,
+            actor=request.user,
+            org=org,
+            entity_type="statement_entry",
+            entity_id=entry.pk,
+        )
+        return Response(StatementEntrySerializer(
+            StatementEntry.objects.select_related(
+                "suggested_client", "payment__client"
+            ).get(pk=entry.pk)
+        ).data)
+
+
+class PaymentListCreateView(APIView):
+    """GET ?client_id= — the per-client payment index. POST — manual payment
+    (cash/card/cheque; also the route for non-statement UPI)."""
+
+    required_actions = {"GET": ("billing.view",), "POST": ("billing.manage",)}
+    permission_classes = [MethodActionPermission]
+
+    def get(self, request):
+        queryset = Payment.objects.filter(org=get_org(request.user)).select_related("client")
+        client_id = (request.query_params.get("client_id") or "").strip()
+        if client_id.isdigit():
+            queryset = queryset.filter(client_id=int(client_id))
+        queryset = queryset.prefetch_related("allocations__invoice", "refunds")
+        return Response(PaymentSerializer(queryset, many=True).data)
+
+    def post(self, request):
+        org = get_org(request.user)
+        client_id = request.data.get("client_id")
+        client = get_object_or_404(Client, pk=client_id, org=org)
+        amount_minor = request.data.get("amount_minor")
+        method = (request.data.get("method") or "").upper()
+        currency = (request.data.get("currency") or client.default_currency).upper()
+        received_at = parse_datetime(request.data.get("received_at") or "")
+        if (
+            not isinstance(amount_minor, int)
+            or amount_minor <= 0
+            or method not in PaymentMethod.values
+            or currency not in Currency.values
+            or received_at is None
+        ):
+            return Response(
+                {"detail": "amount_minor, method, currency and received_at are required."},
+                status=400,
+            )
+        payment = payment_services.record_payment(
+            user=request.user,
+            org=org,
+            client=client,
+            amount_minor=amount_minor,
+            currency=currency,
+            method=method,
+            received_at=received_at,
+            reference_no=str(request.data.get("reference_no") or ""),
+            request=request,
+        )
+        return Response(PaymentSerializer(payment).data, status=status.HTTP_201_CREATED)
+
+
+class PaymentAllocateView(APIView):
+    """POST {allocations: [{invoice_id, amount_minor}]} — settle charges.
+    The ₹3,000-across-two-invoices split is just two rows here."""
+
+    required_actions = {"POST": ("billing.manage",)}
+    permission_classes = [MethodActionPermission]
+
+    def post(self, request, pk):
+        org = get_org(request.user)
+        payment = get_object_or_404(Payment, pk=pk, org=org)
+        raw = request.data.get("allocations")
+        if not isinstance(raw, list) or not raw:
+            return Response({"allocations": ["Provide at least one allocation."]}, status=400)
+        specs = []
+        for row in raw:
+            invoice_id, amount = row.get("invoice_id"), row.get("amount_minor")
+            if not isinstance(invoice_id, int) or not isinstance(amount, int) or amount <= 0:
+                return Response(
+                    {"allocations": ["Each row needs invoice_id and a positive amount_minor."]},
+                    status=400,
+                )
+            specs.append((invoice_id, amount))
+        payment_services.allocate_payment(
+            user=request.user, payment=payment, allocations=specs, request=request
+        )
+        return Response(
+            PaymentSerializer(
+                Payment.objects.prefetch_related("allocations__invoice", "refunds").get(pk=pk)
+            ).data
+        )
+
+
+class PaymentRefundView(APIView):
+    required_actions = {"POST": ("billing.manage",)}
+    permission_classes = [MethodActionPermission]
+
+    def post(self, request, pk):
+        org = get_org(request.user)
+        payment = get_object_or_404(Payment, pk=pk, org=org)
+        amount_minor = request.data.get("amount_minor")
+        if not isinstance(amount_minor, int) or amount_minor <= 0:
+            return Response({"amount_minor": ["A positive amount is required."]}, status=400)
+        allocation_id = request.data.get("allocation_id")
+        payment_services.refund_payment(
+            user=request.user,
+            payment=payment,
+            amount_minor=amount_minor,
+            reason=str(request.data.get("reason") or ""),
+            allocation_id=allocation_id if isinstance(allocation_id, int) else None,
+            request=request,
+        )
+        return Response(
+            PaymentSerializer(
+                Payment.objects.prefetch_related("allocations__invoice", "refunds").get(pk=pk)
+            ).data
+        )
+
+
+class LedgerView(APIView):
+    """GET ?client_id= — the per-client money statement: append-only entries
+    with a running balance per currency, plus the credit/covered summary."""
+
+    required_actions = {"GET": ("billing.view",)}
+    permission_classes = [MethodActionPermission]
+
+    def get(self, request):
+        org = get_org(request.user)
+        queryset = (
+            LedgerEntry.objects.filter(org=org)
+            .select_related("client", "invoice")
+            .order_by("entry_date", "id")
+        )
+        client_id = (request.query_params.get("client_id") or "").strip()
+        client = None
+        if client_id.isdigit():
+            client = get_object_or_404(Client, pk=int(client_id), org=org)
+            queryset = queryset.filter(client=client)
+
+        entries = list(queryset)
+        balances: dict[str, int] = {}
+        data = []
+        for entry in entries:
+            balances[entry.currency] = balances.get(entry.currency, 0) + entry.amount_minor
+            serialized = LedgerEntrySerializer(entry).data
+            serialized["running_balance_minor"] = balances[entry.currency]
+            data.append(serialized)
+
+        summary = None
+        if client is not None:
+            summary = payment_services.client_money_summary(org, client)
+        return Response(
+            {
+                "entries": data,
+                "closing_balances": balances,
+                "summary": summary,
+            }
+        )
+
+
+class ReconciliationView(APIView):
+    """The tie-out: ledger PAYMENT/REFUND sums equal the Payment/Refund
+    tables per currency, plus the review-queue size."""
+
+    required_actions = {"GET": ("billing.view",)}
+    permission_classes = [MethodActionPermission]
+
+    def get(self, request):
+        return Response(payment_services.reconciliation_summary(get_org(request.user)))
+
+
+class AnalyticsView(APIView):
+    """Money-in series (week/month), outstanding balances, method mix —
+    the read-side aggregates behind the Billing → Analytics tab."""
+
+    required_actions = {"GET": ("billing.view",)}
+    permission_classes = [MethodActionPermission]
+
+    def get(self, request):
+        org = get_org(request.user)
+        months = min(int(request.query_params.get("months") or 12), 60)
+        requested = request.query_params.get("group_by") or "month"
+        group_by = "week" if requested == "week" else "month"
+        cutoff = dj_timezone.now() - timedelta(days=31 * months)
+
+        trunc = TruncWeek if group_by == "week" else TruncMonth
+        series: dict[str, dict] = {}
+        for row in (
+            Payment.objects.filter(org=org, received_at__gte=cutoff)
+            .annotate(period=trunc("received_at"))
+            .values("period", "currency")
+            .annotate(total=Sum("amount_minor"), count=Count("id"))
+            .order_by("period")
+        ):
+            key = row["period"].date().isoformat()
+            bucket = series.setdefault(
+                key, {"period": key, "inr_minor": 0, "usd_minor": 0, "count": 0}
+            )
+            if row["currency"] == Currency.USD:
+                bucket["usd_minor"] += row["total"] or 0
+            else:
+                bucket["inr_minor"] += row["total"] or 0
+            bucket["count"] += row["count"]
+
+        outstanding: dict[tuple, dict] = {}
+        for invoice in Invoice.objects.filter(
+            org=org, status__in=[InvoiceStatus.ISSUED, InvoiceStatus.PARTIAL]
+        ).select_related("client"):
+            balance = invoice.balance_minor
+            if balance <= 0:
+                continue
+            key = (invoice.client_id, invoice.currency)
+            bucket = outstanding.setdefault(
+                key,
+                {
+                    "client_id": invoice.client_id,
+                    "client_name": invoice.client.display_name,
+                    "currency": invoice.currency,
+                    "outstanding_minor": 0,
+                    "invoice_count": 0,
+                },
+            )
+            bucket["outstanding_minor"] += balance
+            bucket["invoice_count"] += 1
+
+        by_method = [
+            {
+                "method": row["method"],
+                "currency": row["currency"],
+                "total_minor": row["total"] or 0,
+                "count": row["count"],
+            }
+            for row in Payment.objects.filter(org=org)
+            .values("method", "currency")
+            .annotate(total=Sum("amount_minor"), count=Count("id"))
+            .order_by("-total")
+        ]
+
+        review = StatementEntry.objects.filter(
+            statement__org=org,
+            match_status__in=[MatchStatus.UNMATCHED, MatchStatus.SUGGESTED],
+        ).count()
+
+        return Response(
+            {
+                "group_by": group_by,
+                "money_in": list(series.values()),
+                "outstanding": sorted(
+                    outstanding.values(), key=lambda r: -r["outstanding_minor"]
+                ),
+                "by_method": by_method,
+                "review_queue": review,
+            }
+        )

@@ -1,12 +1,13 @@
 # Implementation Plan: Mental Health Practice Management Application
-**Version 6 — post Phase 5 · 2026-12-08**
+**Version 7 — post Phase 6 · 2026-12-12**
 
 **Completed so far:** Phase 0 (Foundation), Phase 1 (Auth/MFA/RBAC/audit),
 Phase 2 (Clients/docs/UPI list), Phase 3 (Scheduling/rooms/mode/reopen/recurrence),
-Phase 3.5 (Google Calendar push + busy overlay), Phase 4 (Session notes:
-encrypted, signed-immutable, addenda), Phase 5 (Invoicing: drafts, gap-free
-numbering, void, packages, PDF). 127 tests, CI green.
-**Next: Phase 6 (Payments, bank-statement matching & ledger).**
+Phase 3.5 (Google Calendar push + busy overlay), Phase 4 (Session notes),
+Phase 5 (Invoicing), Phase 6 (Payments: statement import with a layout-general
+parser, never-blind matching, allocations, refunds, append-only ledger,
+reconciliation, analytics). 145 tests, CI green.
+**Next: Phase 7 (Polish, hardening, launch prep).**
 
 ---
 
@@ -463,7 +464,7 @@ richer rules.
 | 3.5 ✅ | Google Calendar push + busy overlay + "Open in Google Calendar" link | The practitioner sees sessions on their phone | OAuth consent flows; encrypted token storage; async workers; freebusy API; timezone-aware event mirroring |
 | 4 ✅ | Session notes | The most sensitive data | Encryption by construction (envelope keys), immutability after signing, auditing every read |
 | 5 ✅ | Invoices, packages | Read-side of money | Derived vs stored state; snapshotting (`serviceDate`); gap-free sequences via row locks |
-| 6 | Payments, bank-statement matching, ledger | Write-side of money | Transactions that must never half-happen; append-only journals; reconciliation; parsing real-world data with a review queue |
+| 6 ✅ | Payments, bank-statement matching, ledger | Write-side of money | Transactions that must never half-happen; append-only journals; reconciliation; parsing real-world data with a review queue |
 | 7 | Polish + launch checklist | Safe to use for real | TLS/HSTS, backups you have actually restored, the operational meaning of "done" |
 
 ### 6.5 How to explore the running app as we go
@@ -687,36 +688,37 @@ booking link ─▶ client picks an open slot ─▶ PENDING_PAYMENT hold (24h e
 
 ## 8. Session Log & Handoff (for the next build session)
 
-*Written at the close of the Phase 5 build session (2026-12-08).*
+*Written at the close of the Phase 6 build session (2026-12-12).*
 
 ### 8.1 Current state
 
 | Item | State |
 |---|---|
-| **Phases complete** | 0, 1, 2, 3, 3.5, 4, 5 |
-| **Tests** | 127 passing + 2 PDF-gate tests (skip without WeasyPrint; CI installs it) |
+| **Phases complete** | 0, 1, 2, 3, 3.5, 4, 5, 6 |
+| **Tests** | 145 passing + 2 PDF-gate tests (skip without WeasyPrint; CI installs it) |
 | **Docker** | 4 containers: db, web, worker, nginx |
-| **Git** | main (Phase 4 picker + notes tab, overlay fixes, Phase 5 committed locally, not yet pushed) |
-| **Database** | Demo data: 7 clients, 7 appointments (5 billable demo + 2 canceled), 3 notes, 2 invoices (issued #0001 Priya ₹1,500 + draft Rohan ₹1,200); Aarav/Jordan/Kabir sessions still unbilled for practicing the flow |
-| **Billing** | The **Billing tab works**: unbilled picker → draft → issue (#0001, gap-free via locked org counter) → void (reason, audited); custom items + package lines; PDF renders with ₹ Indian grouping; canceled-session warning on invoices; practitioners/front desk get 403 by policy |
-| **Next** | **Phase 6 - Payments, bank-statement matching & ledger** |
+| **Git** | main (Phases 4–6 committed locally, not yet pushed) |
+| **Billing tab** | Three sub-views: **Invoices** (Phase 5 surface), **Statements & payments** (upload → auto/suggest/review queue → link/ignore → per-client payment index → allocate across invoices / refunds / manual payments), **Analytics** (weekly/monthly money-in bars, reconciliation tie-out, outstanding balances, method mix, future-viz recommendations) |
+| **Statement parser** | Layout-general: keyword-scored header detection, metadata above the table preserved, separate debit/credit or single amount columns, Indian amount/date formats, masked-VPA handling, `Chq./Ref.No.`/UTR as dedupe key; .xls (xlrd) + .xlsx (openpyxl) |
+| **Money rules** | Payment + Allocation + LedgerEntry in ONE transaction; ledger append-only at two layers (model guards + PG triggers); only exact registered-VPA matches auto-link — everything else waits for review; reconciliation ties per currency |
+| **Next** | **Phase 7 - Polish, hardening, launch prep** |
 
 ### 8.2 How to start the next session
 
-Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health practice management app - read docs/plan.md and continue with Phase 6 (Payments, bank-statement matching & ledger)."*
+Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health practice management app - read docs/plan.md and continue with Phase 7 (Polish, hardening, launch prep)."*
 
-### 8.3 Key decisions from the Phase 5 session
+### 8.3 Key decisions from the Phase 6 session
 
 | Decision | Rationale |
 |---|---|
-| Billed-session uniqueness via `active` flag + partial unique index | An appointment sits on at most one ACTIVE invoice line; voiding deactivates rows (record kept, session freed for re-billing) — same pattern as room bookings |
-| Invoice number minted only at ISSUED, from `Organization.invoice_seq` under `select_for_update` | Gap-free and never reused by construction; voided drafts never consumed a number (the §4 gate) |
-| PDF rendered synchronously, not via q2 job | A one-page invoice is sub-second at solo scale; a direct stream beats job+poll for the same bytes. The q2 route stays additive if statement PDFs ever get heavy. Documented deviation from the plan's letter |
-| CI installs WeasyPrint + pango/cairo libs | The "PDF renders" gate runs in CI; the test `importorskip`s locally (Windows host has no GTK) and was verified live in the container (14 KB `%PDF-`) |
-| `derive_status()` stub, unit-tested | PARTIAL/PAID is a pure function over (allocated, refunded) pairs — Phase 6 feeds real Allocation/Refund rows into the same function, no caller changes |
-| No-shows billable, canceled sessions not | plan §7.1: "bill or not: your call"; the canceled-with-invoice case surfaces the keep/void/credit warning instead (credit lands with Phase 6's CREDIT ledger entry) |
-| One currency per invoice, default from the client | A USD invoice never silently reuses the client's INR default rate — explicit price required; no FX in-app (plan §0) |
-| Void frees sessions but keeps rows | "Nothing cascades silently" (plan §2): void is a status change + line deactivation, audited, never a delete |
+| Parser is layout-general, not bank-specific | Header rows found by keyword scoring, columns mapped by role, metadata lines above the table preserved verbatim — bank format drift lands in the review queue instead of crashing imports |
+| This bank masks VPA fronts (`**********EYAR@OKHDFCBANK`) | The strict extractor disqualifies any VPA abutting `*` — the address is unknowable; matching rides on payer names + the unique Ref.No. instead. Unmasked dash-containing VPAs also refuse to auto-match (dash ≠ segment separator is undecidable) — conservative beats wrong |
+| Never blind auto-link | Only exact matches against a client's REGISTERED VPA create payments automatically; name similarity produces a SUGGESTION needing an OK; everything else waits in the queue (plan §4 rule) |
+| Void guard uses net applied money, not balance | Refunds re-open balances, so `balance > 0` would refuse voiding fully-refunded invoices forever; net allocations (− their refunds) is the truthful "money still applied" test |
+| CHARGE on issue, ADJUSTMENT reversal on void | The ledger is the full client statement; issuance and voiding both land on it in the same transactions. Migration 0004 backfilled the pre-Phase-6 issued invoice |
+| Re-link corrections are append-only | Moving an entry's payment to another client writes undo/redo ADJUSTMENT rows — the original PAYMENT row is never edited (plan §6: ledger corrections are new entries) |
+| Analytics are hand-rolled SVG | One small BarChart component, no chart dependency; recommendations for future visuals are listed on the Analytics tab itself |
+| `.xls` needs xlrd; openpyxl for `.xlsx` | Both now in requirements/base.txt; the parser sniffs the OLE2 magic bytes rather than trusting file extensions |
 
 ### 8.4 Debugging log (so it's never repeated)
 
@@ -735,13 +737,17 @@ Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health
 | Host can't decrypt Google tokens / notes (KeyError on key ref, or silent empty busy overlay from host-run code) | Two keystores: the host venv uses repo `.secrets/`, containers use the `keystore` Docker volume — data encrypted inside the stack carries volume-store key references the host store lacks | Run encryption-backed flows inside the stack (`docker compose exec web …`), or copy the volume keystore to `.secrets/` before host-runserver dev; tests use their own isolated keystore |
 | Google busy overlay empty on the calendar in UTC+ timezones (IST), while the booking dialog's overlap warning worked | `api/google.ts fetchBusy` (and `listAppointments`) interpolated raw ISO timestamps into the query string; FullCalendar's `startStr` carries the browser offset (`+05:30`) and a raw `+` decodes as a space server-side → Google freebusy 400 → BusyView swallowed it → `[]`. Masked by: the dialog path using `toISOString()` (Z-format, no `+`), the appointments feed silently falling back to its default −7d..+31d window, and tests that only used Z-format windows | `encodeURIComponent` at both call sites; BusyView now validates the window (`parse_datetime`) and returns a visible 400 instead of querying Google with garbage. Regression tests: raw `+` → 400 with Google never called; `%2B05:30` arrives intact |
 | Busy overlay styling | Phase 3.5 already styled bg blocks (gray hatch at base.css ~597); an amber `.ev-busy` restyle was added later as polish — the "missing CSS" diagnosis at the time was wrong, the encoding bug above was the real cause | Keep both styles; the legend under the calendar explains the hatch |
+| Statement amounts with thousands separators parsed as None | `Decimal("1,500.00")` raises — bank formats use grouping commas | statement_parser.AMOUNT_NOISE strips `₹`, `Rs`, `Dr/Cr`, commas, dashes and spaces before to_cents |
+| dateutil with dayfirst=True scrambles ISO dates (`2026-11-04` → 11 April) | dayfirst applies to ISO strings too | parse ISO with `date.fromisoformat` first; dayfirst only as the fallback for `dd/mm/yy`-style strings |
+| Naive VPA regex swallowed the payer name (`MENON-rohit.m@okicici`) | `[\w.\-]` includes the dash, so the greedy match started inside the name segment | strict extraction operates on the dash-delimited segment containing `@`; unmasked dash-VPAs refuse to auto-match (review queue) rather than risk a wrong match. This bank also masks VPA fronts (`**********EYAR@OKHDFCBANK`) — any VPA abutting `*` is disqualified |
+| Statement format detected by file extension | Indian banks export real OLE2 `.xls` (openpyxl can't read it); HTML-disguised `.xls` files exist | sniff the OLE2 magic bytes → xlrd for `.xls`, openpyxl for `.xlsx`; `xlrd>=2.0` + `openpyxl>=3.1` in base.txt |
 
 ### 8.5 What to do before the next session
 
-1. **Push the commits** - `git push` when ready (Phase 4 + Phase 5 work is committed locally on main)
-2. **Walk the billing flow** - Billing tab → "New invoice" → pick a client (Aarav / Jordan / Kabir sessions are unbilled and waiting) → tick sessions, maybe add a custom item or a package → create draft → issue it → download the PDF. Void something to see the reason flow
-3. **Try the canceled-session warning** - void nothing yet; if you cancel a session that's on an invoice (reopen first if it's completed), the invoice shows the ⚠ banner
-4. **Demo data with Google connected (safe):** the `--with-demo-week` flag seeds past-only sessions + notes that the nightly sweep structurally ignores (it only re-pushes ACTIVE appointments). The creation pushes still enqueue, so: `docker compose stop worker` → `docker compose exec web python manage.py seed_demo --with-demo-week` → purge the queue (`docker compose exec web python manage.py shell -c "from django_q.models import OrmQ; OrmQ.objects.all().delete()"`) → `docker compose start worker`. Idempotent via the `demo-seed` logistics marker; safe alongside real data
-5. **Complete the Google Calendar connection** if not yet done - Settings -> Connect -> Google consent -> Allow
+1. **Push the commits** - `git push` when ready (Phases 4–6 are committed locally on main)
+2. **Import your real statement** - Billing → "Statements & payments" → ⬆ Import: your `Minu account statement.xls` parses with its metadata preserved; payers land in the review queue (this bank masks VPAs) — link the practice ones to clients, ignore the Swiggy/Zerodha noise
+3. **Walk the money loop** - link an entry → see the payment + credit; "Allocate…" across issued invoices (the Priya/Rohan demo invoices from Phase 5 are issued and outstanding); refund one; watch Analytics move and Reconciliation stay green
+4. **Try the Analytics tab** - weekly/monthly money-in bars appear once payments exist; the "Worth adding next" card lists the recommended future visualizations
+5. **Demo data with Google connected (safe):** the `--with-demo-week` flag seeds past-only sessions + notes that the nightly sweep structurally ignores (it only re-pushes ACTIVE appointments). The creation pushes still enqueue, so: `docker compose stop worker` → `docker compose exec web python manage.py seed_demo --with-demo-week` → purge the queue (`docker compose exec web python manage.py shell -c "from django_q.models import OrmQ; OrmQ.objects.all().delete()"`) → `docker compose start worker`. Idempotent via the `demo-seed` logistics marker; safe alongside real data
 6. **Change the dev password** - still practice-dev-1; change via Django admin (/admin)
 7. **Reference docs/plan.md in your next session's first prompt** - it contains the full architecture, schema, compliance, roadmap, and this handoff

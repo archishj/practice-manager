@@ -262,6 +262,21 @@ def issue_invoice(*, user, invoice: Invoice, request=None) -> Invoice:
         locked.due_date = today + timedelta(days=DEFAULT_DUE_DAYS)
     locked.status = InvoiceStatus.ISSUED
     locked.save(update_fields=["number", "issue_date", "due_date", "status", "updated_at"])
+
+    # the charge lands on the client's ledger in the same transaction
+    from .models import LedgerEntry, LedgerType
+
+    LedgerEntry.objects.create(
+        org=locked.org,
+        client=locked.client,
+        invoice=locked,
+        entry_date=today,
+        type=LedgerType.CHARGE,
+        amount_minor=locked.total_minor,
+        currency=locked.currency,
+        memo=f"Invoice #{locked.number}",
+        created_by=user,
+    )
     _audit_invoice(Action.INVOICE_ISSUED, request=request, actor=user, invoice=locked)
     return locked
 
@@ -272,9 +287,25 @@ def void_invoice(*, user, invoice: Invoice, reason: str, request=None) -> Invoic
     if locked.status == InvoiceStatus.VOID:
         raise BillingConflict("This invoice is already void.")
 
-    # Phase 6 guard lands here: ISSUED → VOID only when the balance is fully
-    # refunded/credited. No allocations exist yet, so the balance is always
-    # the full total and voiding is allowed (audited either way).
+    # Phase 6 guard: ISSUED → VOID only when nothing is still applied —
+    # net allocations (allocated − refunded against them) must be zero
+    # (plan §2). Fully refunded or never-paid invoices void cleanly.
+    from django.db.models import Sum
+
+    from .models import Refund
+
+    if locked.status == InvoiceStatus.ISSUED:
+        allocated = locked.allocations.aggregate(total=Sum("amount_minor"))["total"] or 0
+        refunded = (
+            Refund.objects.filter(allocation__invoice=locked).aggregate(
+                total=Sum("amount_minor")
+            )["total"]
+            or 0
+        )
+        if allocated - refunded > 0:
+            raise BillingConflict(
+                "Money from this invoice is still applied — refund it before voiding."
+            )
     locked.status = InvoiceStatus.VOID
     locked.voided_at = dj_timezone.now()
     locked.void_reason = reason
@@ -282,5 +313,22 @@ def void_invoice(*, user, invoice: Invoice, reason: str, request=None) -> Invoic
     # be invoiced again — same pattern as room bookings
     InvoiceLineItem.objects.filter(invoice=locked).update(active=False)
     locked.save(update_fields=["status", "voided_at", "void_reason", "updated_at"])
+
+    # An issued invoice already charged the client's ledger — reverse it with
+    # an ADJUSTMENT (append-only: the CHARGE row stays, history intact).
+    if locked.number:
+        from .models import LedgerEntry, LedgerType
+
+        LedgerEntry.objects.create(
+            org=locked.org,
+            client=locked.client,
+            invoice=locked,
+            entry_date=dj_timezone.localdate(),
+            type=LedgerType.ADJUSTMENT,
+            amount_minor=-locked.total_minor,
+            currency=locked.currency,
+            memo=f"Void reversal — invoice #{locked.number}: {reason[:180]}",
+            created_by=user,
+        )
     _audit_invoice(Action.INVOICE_VOIDED, request=request, actor=user, invoice=locked)
     return locked

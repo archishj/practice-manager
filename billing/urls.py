@@ -40,4 +40,55 @@ urlpatterns = [
         views.PackageListView.as_view(),
         name="package-list",
     ),
+    # Phase 6 — statements, payments, ledger, analytics
+    path(
+        "billing/statements/",
+        views.StatementListCreateView.as_view(),
+        name="statement-list",
+    ),
+    path(
+        "billing/statements/entries/",
+        views.StatementEntriesView.as_view(),
+        name="statement-entries",
+    ),
+    path(
+        "billing/statements/entries/<int:pk>/link/",
+        views.EntryLinkView.as_view(),
+        name="statement-entry-link",
+    ),
+    path(
+        "billing/statements/entries/<int:pk>/ignore/",
+        views.EntryIgnoreView.as_view(),
+        name="statement-entry-ignore",
+    ),
+    path(
+        "billing/payments/",
+        views.PaymentListCreateView.as_view(),
+        name="payment-list",
+    ),
+    path(
+        "billing/payments/<int:pk>/allocate/",
+        views.PaymentAllocateView.as_view(),
+        name="payment-allocate",
+    ),
+    path(
+        "billing/payments/<int:pk>/refund/",
+        views.PaymentRefundView.as_view(),
+        name="payment-refund",
+    ),
+    path(
+        "billing/ledger/",
+        views.LedgerView.as_view(),
+        name="ledger",
+    ),
+    path(
+        "billing/reconciliation/",
+        views.ReconciliationView.as_view(),
+        name="reconciliation",
+    ),
+    path(
+        "billing/analytics/",
+        views.AnalyticsView.as_view(),
+        name="billing-analytics",
+    ),
 ]
