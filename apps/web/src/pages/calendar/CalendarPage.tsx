@@ -185,9 +185,9 @@ export default function CalendarPage() {
 
       {googleStatusQuery.data?.connected && (
         <p className="muted small">
-          ▨ Hatched blocks are personal time from your Google calendar — busy
-          times only; event titles never leave Google. Booking over them asks
-          for confirmation but never blocks.
+          <span className="legend-swatch">▨</span> Hatched blocks are personal time from your
+          Google calendar — busy times only; event titles never leave Google. Booking over
+          them asks for confirmation but never blocks.
         </p>
       )}
 
