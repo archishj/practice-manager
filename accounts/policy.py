@@ -42,6 +42,8 @@ ROLE_ACTIONS: dict[str, frozenset[str]] = {
             "notes.view",
             "notes.edit",
             "notes.sign",
+            "library.view",
+            "library.manage",
         }
     ),
     Role.FRONT_DESK: frozenset(

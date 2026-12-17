@@ -891,3 +891,23 @@ a.btn-ghost {
 .analytics-ideas li {
   margin-bottom: var(--space-1);
 }
+.folder-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+.folder-card {
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: 0;
+}
+.folder-card:hover {
+  border-color: var(--color-primary);
+}
+.folder-active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}

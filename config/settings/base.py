@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "scheduling.apps.SchedulingConfig",
     "notes.apps.NotesConfig",
     "billing.apps.BillingConfig",
+    "library.apps.LibraryConfig",
     "google_sync.apps.GoogleSyncConfig",
 ]
 

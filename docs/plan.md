@@ -703,6 +703,7 @@ booking link ─▶ client picks an open slot ─▶ PENDING_PAYMENT hold (24h e
 | **Statement parser** | Layout-general: keyword-scored header detection, metadata above the table preserved, separate debit/credit or single amount columns, Indian amount/date formats, masked-VPA handling, `Chq./Ref.No.`/UTR as dedupe key; .xls (xlrd) + .xlsx (openpyxl) |
 | **Money rules** | Payment + Allocation + LedgerEntry in ONE transaction; ledger append-only at two layers (model guards + PG triggers); only exact registered-VPA matches auto-link — everything else waits for review; reconciliation ties per currency |
 | **Next** | **Phase 7 - Polish, hardening, launch prep** |
+| **Practice library (post-phase addition)** | The **Resources tab works**: flat topic folders of uploaded PDFs (private storage, streamed inline through an authenticated view, PDF-only + 20MB guards) and video/web links; folders refuse non-empty deletes; `library.view`/`library.manage` policy actions for practitioners/owner, front desk 403 |
 
 ### 8.2 How to start the next session
 
@@ -749,6 +750,7 @@ Reference docs/plan.md in your first prompt. Say: *"I'm building a mental health
 2. **Import your real statement** - Billing → "Statements & payments" → ⬆ Import: your `Minu account statement.xls` is already imported (60 entries, Nov 1–Dec 12, all in the review queue — this bank masks VPAs). Set an amount band in Settings (e.g. ₹500–₹5,000) to keep big transfers and junk out of the queue on future imports; **add a client's real UPI id and press ↻ Rescan** to see newly-registered ids pick their entries up
 3. **Walk the money loop** - link an entry → see the payment + credit; "Allocate…" across issued invoices (the Priya/Rohan demo invoices from Phase 5 are issued and outstanding); refund one; watch Analytics move and Reconciliation stay green
 4. **Try the Analytics tab** - weekly/monthly money-in bars appear once payments exist; the "Worth adding next" card lists the recommended future visualizations
+5. **Build your library** - Resources tab: create folders per topic, upload PDFs (open inline), add video links — deleting a folder refuses while it holds items
 5. **Demo data with Google connected (safe):** the `--with-demo-week` flag seeds past-only sessions + notes that the nightly sweep structurally ignores (it only re-pushes ACTIVE appointments). The creation pushes still enqueue, so: `docker compose stop worker` → `docker compose exec web python manage.py seed_demo --with-demo-week` → purge the queue (`docker compose exec web python manage.py shell -c "from django_q.models import OrmQ; OrmQ.objects.all().delete()"`) → `docker compose start worker`. Idempotent via the `demo-seed` logistics marker; safe alongside real data
 6. **Change the dev password** - still practice-dev-1; change via Django admin (/admin)
 7. **Reference docs/plan.md in your next session's first prompt** - it contains the full architecture, schema, compliance, roadmap, and this handoff

@@ -6,6 +6,7 @@ import BillingPage from "./pages/billing/BillingPage";
 import ClientDetail from "./pages/clients/ClientDetail";
 import ClientNew from "./pages/clients/ClientNew";
 import ClientsList from "./pages/clients/ClientsList";
+import LibraryPage from "./pages/resources/LibraryPage";
 import Login from "./pages/Login";
 import NotesPage from "./pages/notes/NotesPage";
 import Placeholder from "./pages/Placeholder";
@@ -89,7 +90,7 @@ export default function App() {
             Log out
           </button>
         </div>
-        <div className="sidebar-foot muted">Phase 5 · Invoicing</div>
+        <div className="sidebar-foot muted">Phases 0–6 · complete</div>
       </aside>
       <main className="content">
         <Routes>
@@ -100,6 +101,7 @@ export default function App() {
           <Route path="/clients/:id" element={<ClientDetail />} />
           <Route path="/notes" element={<NotesPage />} />
           <Route path="/billing" element={<BillingPage />} />
+          <Route path="/resources" element={<LibraryPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="*" element={<Placeholder />} />
         </Routes>
