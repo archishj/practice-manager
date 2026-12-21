@@ -21,7 +21,8 @@ services:
   web:
     build: .
     entrypoint: ["/app/docker/web-entrypoint.sh"]
-    environment:      DJANGO_SETTINGS_MODULE: config.settings.prod
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.prod
       SECRET_KEY: ${SECRET_KEY:-local-only-placeholder-not-for-production}
       POSTGRES_DB: ${POSTGRES_DB:-practice}
       POSTGRES_USER: ${POSTGRES_USER:-practice}
@@ -33,7 +34,6 @@ services:
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       OWNER_USERNAME: ${OWNER_USERNAME:-}
       OWNER_PASSWORD: ${OWNER_PASSWORD:-}
-      # Local prod-mode defaults; set real values in .env before any real deployment
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
       CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
     depends_on:
@@ -43,24 +43,11 @@ services:
       - "8000:8000"
     volumes:
       - private_media:/app/media_private
-      # Key provider keystore must survive container restarts, otherwise
-      # encrypted note content would become undecryptable (plan §3).
       - keystore:/app/.secrets
 
   worker:
-    # django-q2 worker: async Google Calendar pushes + scheduled jobs
     build: .
     entrypoint: ["/app/docker/worker-entrypoint.sh"]
-    environment:
-    healthcheck:
-      # The Dockerfile's HTTP check applies to gunicorn, not to a qcluster.
-      # For the worker, "healthy" = the qcluster process is up and can
-      # reach the database.
-      test: ["CMD-SHELL", "python -c \"import django; django.setup()\" && echo ok"]
-      interval: 15s
-      timeout: 10s
-      retries: 5
-      start_period: 10s
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.prod
       SECRET_KEY: ${SECRET_KEY:-local-only-placeholder-not-for-production}
@@ -76,8 +63,13 @@ services:
       db:
         condition: service_healthy
     volumes:
-      # the worker decrypts with the same keystore — must share it
       - keystore:/app/.secrets
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import django; django.setup()\" && echo ok"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
 
   nginx:
     image: nginx:1.27-alpine
