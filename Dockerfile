@@ -29,12 +29,10 @@ RUN pip install --no-cache-dir -r requirements/prod.txt
 COPY . .
 COPY --from=webbuild /web/dist apps/web/dist
 
-# Entrypoint script needs to be executable
-RUN chmod +x docker/web-entrypoint.sh
+# Entrypoint scripts need to be executable
+RUN chmod +x docker/web-entrypoint.sh docker/worker-entrypoint.sh
 
 RUN SECRET_KEY=build-placeholder python manage.py collectstatic --noinput
-
-ENTRYPOINT ["/app/docker/web-entrypoint.sh"]
 
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \

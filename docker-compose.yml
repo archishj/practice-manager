@@ -21,8 +21,7 @@ services:
   web:
     build: .
     entrypoint: ["/app/docker/web-entrypoint.sh"]
-    environment:
-      DJANGO_SETTINGS_MODULE: config.settings.prod
+    environment:      DJANGO_SETTINGS_MODULE: config.settings.prod
       SECRET_KEY: ${SECRET_KEY:-local-only-placeholder-not-for-production}
       POSTGRES_DB: ${POSTGRES_DB:-practice}
       POSTGRES_USER: ${POSTGRES_USER:-practice}
@@ -50,9 +49,9 @@ services:
 
   worker:
     # django-q2 worker: async Google Calendar pushes + scheduled jobs
-    # (recurrence materialization, nightly google reconcile)
     build: .
-    command: python manage.py qcluster
+    entrypoint: ["/app/docker/worker-entrypoint.sh"]
+    environment:
     healthcheck:
       # The Dockerfile's HTTP check applies to gunicorn, not to a qcluster.
       # For the worker, "healthy" = the qcluster process is up and can
