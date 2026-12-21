@@ -62,204 +62,101 @@ login you'll go through MFA enrollment (scan the QR with your authenticator).
 
 ## Prerequisites
 
-- Python 3.12+ (local dev; Docker image pins 3.12)
-- Node.js 20+ (22 recommended)
-- Docker Desktop (for Postgres and the production-like stack)
-- Git
+You only need **two things** installed:
 
-## Fresh setup on a new machine
+- **Docker Desktop** — https://www.docker.com/products/docker-desktop
+  (open it once and wait for the green "Engine running" indicator)
+- **Git** — https://git-scm.com/downloads
 
-Everything you need to go from a clean computer to a running practice manager.
-Follow these steps top to bottom.
+That's it. No Python, no Node.js — everything runs inside Docker.
 
-### Step 1: Install the prerequisites
+## Setup on a new machine (3 commands)
 
-| Tool | Download link | What it does |
-|---|---|---|
-| **Git** | https://git-scm.com/downloads | Clones the code from GitHub |
-| **Docker Desktop** | https://www.docker.com/products/docker-desktop | Runs the app + database in containers |
-| **Python 3.12+** | https://www.python.org/downloads | Runs Django locally (for tests, migrations, seeding) |
-| **Node.js 20+** | https://nodejs.org | Builds the frontend (only needed for development) |
-
-After installing Docker Desktop, **open it once** and wait until it shows
-"Engine running" (whale icon in system tray, green dot).
-
-### Step 2: Clone the repository
+### 1. Clone and configure
 
 ```powershell
 git clone https://github.com/archishj/practice-manager.git
 cd practice-manager
-```
-
-### Step 3: Create your `.env` file
-
-The `.env` file holds your secrets. It is **never committed to git** (that's
-deliberate — check `.gitignore`). Create it from the template:
-
-```powershell
 Copy-Item .env.example .env
-notepad .env
 ```
 
-Set these values:
+Edit `.env` and set these two lines:
 
 ```env
-# REQUIRED: generate a real key
-SECRET_KEY=<run the command below and paste the output>
-
-# Which database to use:
-#   practice      = dev/testing (fake data, safe to experiment)
-#   practice_live = your real practice data
+SECRET_KEY=<run: python -c "import secrets; print(secrets.token_urlsafe(64))">
 POSTGRES_DB=practice_live
-
-# Database credentials (these create the Postgres user on first startup)
-POSTGRES_USER=practice
-POSTGRES_PASSWORD=<pick a strong password>
-
-# Google Calendar (optional — see the Google Calendar setup section below)
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
 ```
 
-Generate a SECRET_KEY:
+(You can use any Python one-liner to generate the key — or any random
+64-character string. `POSTGRES_DB=practice_live` selects your real-data
+database; use `practice` for the dev database with fake data.)
 
-```powershell
-python -c "import secrets; print(secrets.token_urlsafe(64))"
-```
-
-Save and close the file.
-
-### Step 4: Start the Docker stack
-
-This builds the app, starts Postgres, runs migrations, and boots all four
-containers (database, web server, background worker, reverse proxy):
-
-```powershell
-docker compose up -d --build --wait
-```
-
-First build takes 2-5 minutes (downloading base images, installing Python and
-Node dependencies, building the frontend). Subsequent builds use cached
-layers and are much faster.
-
-When it finishes, verify all four containers are healthy:
-
-```powershell
-docker compose ps
-```
-
-You should see:
-```
-NAME                        STATUS
-practice-manager-db-1       Up (healthy)
-practice-manager-web-1      Up (healthy)
-practice-manager-worker-1   Up (healthy)
-practice-manager-nginx-1    Up
-```
-
-> **If you see a 502 error** when opening the app: this happens after the
-> web container is rebuilt and gets a new IP address. Fix it with:
-> ```powershell
-> docker compose restart nginx
-> ```
-
-### Step 5: Create the live database (first time only)
-
-The Docker stack creates the `practice` (dev) database automatically.
-You need to create the `practice_live` database manually, once:
-
-```powershell
-docker compose exec -T db createdb -U practice practice_live
-```
-
-Now point the app at it (edit `.env` → `POSTGRES_DB=practice_live`) and restart:
+### 2. Start everything
 
 ```powershell
 docker compose up -d --build --wait
 docker compose restart nginx
 ```
 
-The web container's startup command runs `manage.py migrate` automatically,
-so the live database gets all tables created.
+First build takes 2–5 minutes. When done, all four containers (database,
+web, worker, nginx) are running. The `restart nginx` prevents a transient
+502 that happens when the web container gets a new IP.
 
-### Step 6: Create your owner account (first time only)
-
-Open a Python shell against the live database to create your account:
-
-```powershell
-$env:POSTGRES_DB = "practice_live"; $env:POSTGRES_HOST = "localhost"
-$env:POSTGRES_USER = "practice"; $env:POSTGRES_PASSWORD = "your-password-from-.env"
-$env:DJANGO_SETTINGS_MODULE = "config.settings.dev"; $env:SECRET_KEY = "temp"
-
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements\dev.txt
-.venv\Scripts\python.exe manage.py shell -c "from django.contrib.auth import get_user_model; from core.models import Organization; org, _ = Organization.objects.get_or_create(name='My Practice', defaults={'default_timezone': 'Asia/Kolkata', 'currency': 'INR'}); User = get_user_model(); u, _ = User.objects.get_or_create(username='owner', defaults={'email': 'you@yourpractice.com', 'first_name': 'Your'}); u.is_staff = True; u.is_superuser = True; u.set_password('PICK-A-STRONG-PASSWORD'); u.save(); u.staff_profile.org = org; u.staff_profile.role = 'OWNER'; u.staff_profile.timezone = 'Asia/Kolkata'; u.staff_profile.save()"
-
-# Clean up the temp env vars
-Remove-Item Env:POSTGRES_DB, Env:POSTGRES_HOST, Env:POSTGRES_USER, Env:POSTGRES_PASSWORD, Env:DJANGO_SETTINGS_MODULE, Env:SECRET_KEY
-```
-
-Replace `you@yourpractice.com` and `PICK-A-STRONG-PASSWORD` with your real
-values.
-
-### Step 7: First login (MFA enrollment)
-
-1. Open **http://localhost:8080**
-2. Log in with username `owner` and the password you chose in Step 6
-3. Since there's no MFA device yet, you'll see a **QR code** — scan it with
-   your authenticator app (Google Authenticator, Authy, 1Password, etc.)
-4. Enter the 6-digit code from your app
-5. You're in. **Bookmark http://localhost:8080** — this is your practice.
-
-### Step 8: Connect Google Calendar (optional)
-
-Follow the detailed guide in the **"Google Calendar setup"** section below.
-The short version:
-
-1. Set up a Google Cloud OAuth client (one-time, ~10 minutes)
-2. Put the credentials in your `.env`
-3. In the app: **Settings → Connect Google Calendar → Allow**
-
-Once connected, every session you book mirrors to your Google Calendar
-automatically, and your personal Google Calendar busy times appear as soft
-red blocks on the practice calendar.
-
-### Step 9: Add your real clients
-
-Go to **Clients → New client** and add your actual clients. This is now your
-live database — only enter real data here.
-
-### Quick reference (after initial setup)
-
-Once everything is set up, day-to-day usage is just:
+### 3. Create your owner account
 
 ```powershell
-# Start the app
-docker compose up -d --wait
-
-# Stop everything
-docker compose down
-
-# Check it's running
-docker compose ps
-curl http://localhost:8080/api/health/
-
-# If you get 502 after a restart
-docker compose restart nginx
+docker compose exec web python manage.py setup_live
 ```
 
-### Troubleshooting a fresh setup
+This creates your organization, owner account (with a generated password
+printed to the terminal), and two demo rooms. Write down the password.
+
+**That's it.** Open **http://localhost:8080**, log in with `owner` and the
+generated password, scan the QR code with your authenticator app, and you're
+running.
+
+**Optional — supply your own email and password:**
+
+```powershell
+docker compose exec web python manage.py setup_live --email you@yourpractice.com --password MyPassword123
+```
+
+### After setup — day to day
+
+```powershell
+docker compose up -d --wait       # start
+docker compose down               # stop
+docker compose ps                 # check status
+```
+
+### Troubleshooting
 
 | Problem | Fix |
 |---|---|
-| `docker compose up` fails with build errors | Make sure Docker Desktop is running (green whale icon). Try `docker compose build --no-cache` |
-| 502 error when opening the app | `docker compose restart nginx` (nginx cached an old container IP) |
-| Can't connect to the database | Wait 30 seconds after startup; run `docker compose logs db` to check Postgres is ready |
-| `createdb: database "practice_live" already exists` | That's fine — it was already created. Skip Step 5. |
-| Login page shows but MFA enrollment fails | Make sure your authenticator app's clock is correct (TOTP is time-sensitive) |
-| Forgot to set `POSTGRES_DB=practice_live` | Edit `.env`, then `docker compose up -d --build --wait && docker compose restart nginx` |
+| 502 error when opening the app | `docker compose restart nginx` |
+| Build fails | Make sure Docker Desktop shows "Engine running"; try `docker compose build --no-cache` |
+| Can't connect to database | Wait 30 seconds after startup; `docker compose logs db` |
+| MFA enrollment fails | Check your authenticator app's clock is correct (TOTP is time-sensitive) |
+| `setup_live` says "already exists" | That's fine — it's idempotent; existing data is untouched |
+| Want to reset everything | `docker compose down -v` (⚠ deletes ALL data), then redo steps 2–3 |
 
-## Local development
+### Switching between dev and live databases
+
+Edit `.env` → change `POSTGRES_DB` → restart:
+
+```powershell
+# .env: POSTGRES_DB=practice      ← dev (fake data)
+# .env: POSTGRES_DB=practice_live ← live (real data)
+
+# After changing, restart:
+docker compose up -d --build --wait
+docker compose restart nginx
+```
+
+## Local development (optional)
+
+Only needed if you want to modify the code with hot reload. For just
+*using* the app, the Docker setup above is sufficient.
 
 ```powershell
 # 1) Database (Postgres via compose; nothing else needs to run in Docker)
