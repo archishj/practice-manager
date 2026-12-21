@@ -1,0 +1,13 @@
+# Shell scripts must have LF line endings (they run inside Linux containers)
+*.sh text eol=lf
+
+# Python/JS/TS/CSS: normalize to LF in the repo, let git handle checkout
+*.py text
+*.ts text
+*.tsx text
+*.css text
+*.yml text
+*.yaml text
+*.json text
+*.md text
+Dockerfile text

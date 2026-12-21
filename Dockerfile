@@ -27,13 +27,15 @@ COPY requirements/ requirements/
 RUN pip install --no-cache-dir -r requirements/prod.txt
 
 COPY . .
-# Always take the fresh SPA build from stage 1 (never a stale local dist)
 COPY --from=webbuild /web/dist apps/web/dist
 
+# Entrypoint script needs to be executable
+RUN chmod +x docker/web-entrypoint.sh
+
 RUN SECRET_KEY=build-placeholder python manage.py collectstatic --noinput
+
+ENTRYPOINT ["/app/docker/web-entrypoint.sh"]
 
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
     CMD curl -fsS http://localhost:8000/api/health/ || exit 1
-
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2"]

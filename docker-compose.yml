@@ -20,7 +20,7 @@ services:
 
   web:
     build: .
-    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2"
+    entrypoint: ["/app/docker/web-entrypoint.sh"]
     environment:
       DJANGO_SETTINGS_MODULE: config.settings.prod
       SECRET_KEY: ${SECRET_KEY:-local-only-placeholder-not-for-production}
