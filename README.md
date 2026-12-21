@@ -26,6 +26,21 @@ GOOGLE_CLIENT_ID=                # optional, see Google Calendar below
 GOOGLE_CLIENT_SECRET=
 ```
 
+> **⚠ IMPORTANT — SECRET_KEY must be replaced before starting.**
+> The `.env.example` ships with `SECRET_KEY=change-me-in-real-use`.
+> If you leave this placeholder, the app will **refuse to start** (by design —
+> it's a safety guard). Generate a real key first:
+>
+> ```powershell
+> # Windows (PowerShell):
+> python -c "import secrets; print(secrets.token_urlsafe(64))"
+>
+> # Linux/Mac:
+> python3 -c "import secrets; print(secrets.token_urlsafe(64))"
+> ```
+>
+> Paste the output into your `.env` as the `SECRET_KEY` value, then save.
+
 ### 2. Start
 
 ```powershell
