@@ -2,14 +2,17 @@
 
 Usage (inside Docker):
     docker compose exec web python manage.py setup_live
-    docker compose exec web python manage.py setup_live --email you@example.com --password MyPass123
 
-Creates the organization, owner account (with staff profile), and optionally
-seeds demo rooms. Safe to re-run (idempotent).
+Reads OWNER_USERNAME and OWNER_PASSWORD from the environment (.env) as
+defaults. CLI flags override. If no password is provided, one is generated
+and printed to the terminal (shown once).
+
+Idempotent — safe to re-run; existing data is untouched.
 """
 
 from __future__ import annotations
 
+import os
 import secrets
 import string
 
@@ -25,8 +28,12 @@ class Command(BaseCommand):
     help = "Set up the live database: organization, owner account, demo rooms. Idempotent."
 
     def add_arguments(self, parser):
-        parser.add_argument("--email", default="", help="Owner's email address")
-        parser.add_argument("--password", default="", help="Owner's password (generated if omitted)")
+        parser.add_argument(
+            "--username", default="", help="Owner username (default: OWNER_USERNAME env or 'owner')"
+        )
+        parser.add_argument(
+            "--password", default="", help="Owner password (default: OWNER_PASSWORD env or auto-generate)"
+        )
         parser.add_argument(
             "--org-name", default="My Practice", help="Name of your practice"
         )
@@ -35,9 +42,20 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options) -> None:
-        email = options["email"]
         org_name = options["org_name"]
         timezone = options["timezone"]
+
+        # Resolve username and password: CLI flag > .env > defaults
+        username = (
+            options["username"]
+            or os.environ.get("OWNER_USERNAME", "")
+            or "owner"
+        ).strip()
+        password = (
+            options["password"]
+            or os.environ.get("OWNER_PASSWORD", "")
+            or ""
+        ).strip()
 
         # 1. Organization
         org, org_created = Organization.objects.get_or_create(
@@ -49,29 +67,32 @@ class Command(BaseCommand):
 
         # 2. Owner account
         owner, user_created = User.objects.get_or_create(
-            username="owner",
+            username=username,
             defaults={
-                "email": email or "owner@practice.local",
+                "email": f"{username}@practice.local",
                 "first_name": "Owner",
                 "is_staff": True,
                 "is_superuser": True,
             },
         )
         if user_created:
-            password = options["password"] or self._generate_password()
+            if not password:
+                password = self._generate_password()
+                self.stdout.write(self.style.WARNING(
+                    "No password provided — generated one (shown once, write it down):"
+                ))
             owner.set_password(password)
             owner.save()
             self.stdout.write(self.style.SUCCESS("Owner account created"))
-            self.stdout.write(self.style.SUCCESS("  Username: owner"))
+            self.stdout.write(self.style.SUCCESS(f"  Username: {username}"))
             self.stdout.write(self.style.SUCCESS(f"  Password: {password}"))
             self.stdout.write(self.style.WARNING(
-                "  Write this down — it won't be shown again."
-            ))
-            self.stdout.write(self.style.WARNING(
-                "  Change it after first login (Django admin -> Users)."
+                "  Change the password after first login if it was auto-generated."
             ))
         else:
-            self.stdout.write("Owner account: already exists (password unchanged)")
+            self.stdout.write(
+                f"Owner account '{username}': already exists (password unchanged)"
+            )
 
         # 3. Staff profile (role + timezone + org link)
         profile = owner.staff_profile
@@ -104,8 +125,6 @@ class Command(BaseCommand):
             )
             created_count += int(created)
         if created_count:
-            self.stdout.write(
-                self.style.SUCCESS(f"Rooms: created {created_count} demo rooms")
-            )
+            self.stdout.write(self.style.SUCCESS(f"Rooms: created {created_count} demo rooms"))
         else:
             self.stdout.write("Rooms: already exist")

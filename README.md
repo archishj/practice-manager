@@ -80,16 +80,25 @@ cd practice-manager
 Copy-Item .env.example .env
 ```
 
-Edit `.env` and set these two lines:
+Edit `.env` and set these values:
 
 ```env
-SECRET_KEY=<run: python -c "import secrets; print(secrets.token_urlsafe(64))">
-POSTGRES_DB=practice_live
-```
+# REQUIRED: generate a real key
+SECRET_KEY=<any random 64-character string>
 
-(You can use any Python one-liner to generate the key — or any random
-64-character string. `POSTGRES_DB=practice_live` selects your real-data
-database; use `practice` for the dev database with fake data.)
+# Which database to use:
+#   practice      = dev/testing (fake data, safe to experiment)
+#   practice_live = your real practice data
+POSTGRES_DB=practice_live
+
+# Your login credentials (used by setup_live below)
+OWNER_USERNAME=<your-username>
+OWNER_PASSWORD=<your-password>   # leave blank to auto-generate
+
+# Google Calendar (optional — see the setup guide below)
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+```
 
 ### 2. Start everything
 
@@ -98,9 +107,11 @@ docker compose up -d --build --wait
 docker compose restart nginx
 ```
 
-First build takes 2–5 minutes. When done, all four containers (database,
-web, worker, nginx) are running. The `restart nginx` prevents a transient
-502 that happens when the web container gets a new IP.
+First build takes 2–5 minutes. The web container automatically:
+- Waits for the database to be ready
+- Creates the `practice_live` database if it doesn't exist
+- Runs all migrations
+- Starts the production server
 
 ### 3. Create your owner account
 
@@ -108,17 +119,18 @@ web, worker, nginx) are running. The `restart nginx` prevents a transient
 docker compose exec web python manage.py setup_live
 ```
 
-This creates your organization, owner account (with a generated password
-printed to the terminal), and two demo rooms. Write down the password.
+This reads `OWNER_USERNAME` and `OWNER_PASSWORD` from your `.env` file.
+If you left the password blank, it generates one and prints it to the
+terminal. It also creates your organization and two demo rooms.
 
-**That's it.** Open **http://localhost:8080**, log in with `owner` and the
-generated password, scan the QR code with your authenticator app, and you're
-running.
+**That's it.** Open **http://localhost:8080**, log in with the username
+and password you chose, scan the QR code with your authenticator app, and
+you're running.
 
-**Optional — supply your own email and password:**
+**Optional — override via CLI instead of `.env`:**
 
 ```powershell
-docker compose exec web python manage.py setup_live --email you@yourpractice.com --password MyPassword123
+docker compose exec web python manage.py setup_live --username me --password MyPass123 --org-name "My Clinic"
 ```
 
 ### After setup — day to day
