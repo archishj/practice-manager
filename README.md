@@ -9,10 +9,16 @@ The full build plan lives in [`docs/plan.md`](docs/plan.md).
 
 ### 1. Clone and configure
 
-```powershell
+```bash
+# Mac/Linux:
 git clone https://github.com/archishj/practice-manager.git
 cd practice-manager
-Copy-Item .env.example .env
+cp .env.example .env
+
+# Windows (PowerShell):
+# git clone https://github.com/archishj/practice-manager.git
+# cd practice-manager
+# Copy-Item .env.example .env
 ```
 
 Edit `.env`:
@@ -31,7 +37,7 @@ GOOGLE_CLIENT_SECRET=
 > If you leave this placeholder, the app will **refuse to start** (by design —
 > it's a safety guard). Generate a real key first:
 >
-> ```powershell
+> ```bash
 > # Windows (PowerShell):
 > python -c "import secrets; print(secrets.token_urlsafe(64))"
 >
@@ -43,7 +49,7 @@ GOOGLE_CLIENT_SECRET=
 
 ### 2. Start
 
-```powershell
+```bash
 docker compose up -d --build --wait
 docker compose restart nginx
 ```
@@ -53,7 +59,7 @@ database, runs migrations, and starts the server.
 
 ### 3. Create your account
 
-```powershell
+```bash
 docker compose exec web python manage.py setup_live
 ```
 
@@ -64,7 +70,7 @@ authenticator app, and you're running.
 
 ## Day-to-day
 
-```powershell
+```bash
 docker compose up -d --wait       # start
 docker compose down               # stop
 docker compose ps                 # check status
@@ -74,7 +80,7 @@ docker compose ps                 # check status
 
 Edit `.env` → change `POSTGRES_DB` → restart:
 
-```powershell
+```bash
 # practice      = dev (fake data, safe to experiment)
 # practice_live = your real practice data
 
@@ -135,21 +141,25 @@ mirror automatically, personal busy times show as soft red blocks.
 
 ## For developers
 
-```powershell
-# Run tests
-python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements\dev.txt
-.venv\Scripts\python.exe -m pytest
+```bash
+# Create a Python virtual environment
+python3 -m venv .venv
 
-# Frontend development with hot reload
-cd apps\web ; npm.cmd install ; npm.cmd run dev   # http://localhost:5173
+# Mac/Linux:
+source .venv/bin/activate
+pip install -r requirements/dev.txt
+pytest
+python manage.py runserver          # http://localhost:8000
+python manage.py seed_demo
 
-# Backend development with hot reload
-docker compose up -d --wait db
-.venv\Scripts\python.exe manage.py runserver       # http://localhost:8000
+# Windows (PowerShell):
+# .venv\Scripts\python.exe -m pip install -r requirements\dev.txt
+# .venv\Scripts\python.exe -m pytest
+# .venv\Scripts\python.exe manage.py runserver
+# .venv\Scripts\python.exe manage.py seed_demo
 
-# Seed dev database with fake data
-.venv\Scripts\python.exe manage.py seed_demo
+# Frontend (both platforms):
+cd apps/web && npm install && npm run dev   # http://localhost:5173
 ```
 
 Project structure and API documentation are in [`docs/plan.md`](docs/plan.md).
